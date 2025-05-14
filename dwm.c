@@ -71,7 +71,7 @@
 
 /* enums */
 enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
-enum { SchemeNorm, SchemeSel }; /* color schemes */
+enum { SchemeNorm, SchemeSel, SchemeOcc, SchemeSelTab, SchemeRGB }; /* color schemes */
 enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetSystemTray, NetSystemTrayOP, NetSystemTrayOrientation, NetSystemTrayOrientationHorz,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
@@ -895,17 +895,18 @@ drawbar(Monitor *m)
 			urg |= c->tags;
 	}
 	x = 0;
-	if (drawtagmask & DRAWCLASSICTAGS)
-	for (i = 0; i < LENGTH(tags); i++) {
-		w = TEXTW(tags[i]);
-		drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
-		drw_text(drw, x, 0, w, bh, lrpad / 2, tags[i], urg & 1 << i);
-		if (occ & 1 << i)
-			drw_rect(drw, x + boxs, boxs, boxw, boxw,
-				m == selmon && selmon->sel && selmon->sel->tags & 1 << i,
-				urg & 1 << i);
-		x += w;
-	}
+	if (drawtagmask & DRAWCLASSICTAGS){
+    for (i = 0; i < LENGTH(tags); i++) {
+      w = TEXTW(tags[i]);
+      if (occ & 1 << i){
+        drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeOcc]);	
+      } else {
+        drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
+      }
+      drw_text(drw, x, 0, w, bh, lrpad / 2, tags[i], urg & 1 << i);
+      x += w;
+    }
+  }
 	if (drawtagmask & DRAWTAGGRID) {
 		drawtaggrid(m,&x,occ);
 	}
@@ -947,34 +948,31 @@ void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ)
 
     /* Firstly we will fill the borders of squares */
 
-    XSetForeground(drw->dpy, drw->gc, scheme[SchemeNorm][ColBorder].pixel);
+    XSetForeground(drw->dpy, drw->gc, scheme[SchemeSel][ColFg].pixel);
     XFillRectangle(dpy, drw->drawable, drw->gc, x, y, h*columns + 1, bh);
 
     /* We will draw LENGTH(tags) squares in tagraws raws. */
-	for(j = 0,  i= 0; j < tagrows; j++) {
+	  for(j = 0,  i= 0; j < tagrows; j++) {
         x = *x_pos;
         for (k = 0; k < columns && i < LENGTH(tags); k++, i++) {
-		    invert = m->tagset[m->seltags] & 1 << i ? 0 : 1;
-
+            invert = m->tagset[m->seltags] & 1 << i ? 0 : 1;
             /* Select active color for current square */
-            XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColBg].pixel :
-                                scheme[SchemeNorm][ColFg].pixel);
+            XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColFg].pixel :
+                                scheme[SchemeNorm][ColBg].pixel);
             XFillRectangle(dpy, drw->drawable, drw->gc, x+1, y+1, h-1, h-1);
 
-            /* Mark square if tag has client */
             if (occ & 1 << i) {
                 XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColFg].pixel :
-                                scheme[SchemeNorm][ColBg].pixel);
-                XFillRectangle(dpy, drw->drawable, drw->gc, x + 1, y + 1,
-                               h / 2, h / 2);
+                                scheme[SchemeOcc][ColFg].pixel);
+                XFillRectangle(dpy, drw->drawable, drw->gc, x+1, y+1, h-1, h-1);
             }
-		    x += h;
+            x += h;
             if (x > max_x) {
                 max_x = x;
             }
         }
         y += h;
-	}
+	  }
     *x_pos = max_x + 1;
 }
 
@@ -1016,7 +1014,7 @@ drawtab(Monitor *m) {
 	  /* add the remainder to the last tab so there is no leftover space left*/
 	  if(remainder && i == m->ntabs - 1) m->tab_widths[i] += remainder;
 	  w = m->tab_widths[i];
-	  drw_setscheme(drw, scheme[(c == m->sel) ? SchemeSel : SchemeNorm]);
+	  drw_setscheme(drw, scheme[(c == m->sel) ? SchemeSelTab : SchemeNorm]);
 	  tm = (m->tab_widths[i] - (int)TEXTW(c->name)) / 2;
 	  tm = (int)TEXTW(c->name) >= m->tab_widths[i] ? lrpad / 2 : tm;
 	  drw_text(drw, x, 0, w, th, tm, c->name, 0);
@@ -2011,7 +2009,7 @@ setup(void)
 	drw = drw_create(dpy, screen, root, sw, sh);
 	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
 		die("no fonts could be loaded.");
-	lrpad = drw->fonts->h;
+	lrpad = 12; // drw->fonts->h;
 	bh = drw->fonts->h + 2;
 	th = bh;
 	updategeom();
