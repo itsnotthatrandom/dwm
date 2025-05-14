@@ -1,7 +1,7 @@
 /* See LICENSE file for copyright and license details. */
 
 /* appearance */
-static const unsigned int borderpx  = 1;        /* border pixel of windows */
+static const unsigned int borderpx  = 0;        /* border pixel of windows */
 static const unsigned int snap      = 32;       /* snap pixel */
 static const unsigned int systraypinning = 0;   /* 0: sloppy systray follows selected monitor, >0: pin systray to monitor X */
 static const unsigned int systrayonleft = 0;    /* 0: systray in the right corner, >0: systray on left of status text */
@@ -17,8 +17,8 @@ enum showtab_modes { showtab_never, showtab_auto, showtab_nmodes, showtab_always
 static const int showtab			= showtab_auto;        /* Default tab bar show mode */
 static const int toptab				= False;               /* False means bottom tab bar */
 
-static const char *fonts[]          = { "monospace:size=10" };
-static const char dmenufont[]       = "monospace:size=10";
+static const char *fonts[]          = {"FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true" };
+static const char dmenufont[]       = "FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true";
 static const char col_RED[]       = "#FF0000";
 static const char col_GREEN[]       = "#00FF00";
 static const char col_BLUE[]       = "#0000FF";
@@ -38,7 +38,7 @@ static const char *colors[][3]      = {
 };
 
 /* tagging */
-static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+static const char *tags[] = {"🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "🌕"};
 
 /* grid of tags */
 #define DRAWCLASSICTAGS             1 << 0
@@ -54,16 +54,17 @@ static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 #define SWITCHTAG_TOGGLEVIEW        1 << 7
 
 static const unsigned int drawtagmask = DRAWTAGGRID; /* | DRAWCLASSICTAGS to show classic row of tags */
-static const int tagrows = 2;
+static const int tagrows = 3;
 
 static const Rule rules[] = {
 	/* xprop(1):
 	 *	WM_CLASS(STRING) = instance, class
 	 *	WM_NAME(STRING) = title
 	 */
-	/* class      instance    title       tags mask     isfloating   monitor */
-	{ "Gimp",     NULL,       NULL,       0,            1,           -1 },
-	{ "firefox",  NULL,       NULL,       1 << 8,       0,           -1 },
+	/* class                        instance    title             tags mask     isfloating   monitor */
+  { "burp-StartBurp",             NULL,       "Settings",               ~0,       1,           -1 },
+  { "Arandr",                     NULL,       "Screen Layout Editor",   ~0,       1,           -1 },
+  { "zenity",                     NULL,       NULL,                     ~0,       1,           -1 },
 };
 
 /* layout(s) */
