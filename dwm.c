@@ -22,11 +22,13 @@
  */
 #include <errno.h>
 #include <locale.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -36,6 +38,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xproto.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XInput2.h>
 #ifdef XINERAMA
 #include <X11/extensions/Xinerama.h>
 #endif /* XINERAMA */
@@ -55,6 +58,17 @@
 #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
 #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
+
+/* touchpad swipe between tags */
+#define SWIPEFINGERS            3      /* number of fingers */
+#define SWIPEX                  400.0  /* finger travel for one full screen, left/right */
+#define SWIPEY                  300.0  /* finger travel for one full screen, up/down */
+#define SWIPEDIRX               1      /* 1: swipe right for the tag on the right, -1: swipe left */
+#define SWIPEDIRY               1      /* 1: swipe down for the tag below, -1: swipe up */
+#define SWIPESNAP               0.4    /* switch when let go past this part of the screen... */
+#define SWIPEFLICK              0.5    /* ...or when moving faster than this (travel per ms) */
+#define SWIPEMS                 220    /* duration of a full slide in ms */
+#define SWIPEIDLE               3000   /* give up when the fingers rest this long (ms) */
 
 #define SYSTEM_TRAY_REQUEST_DOCK    0
 /* XEMBED messages */
@@ -202,6 +216,7 @@ static void focusin(XEvent *e);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
 static void focuswin(const Arg* arg);
+static void genericevent(XEvent *e);
 static Atom getatomprop(Client *c, Atom prop);
 static int getrootptr(int *x, int *y);
 static long getstate(Window w);
@@ -209,7 +224,9 @@ static unsigned int getsystraywidth();
 static int gettextprop(Window w, Atom atom, char *text, unsigned int size);
 static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
+static void grabswipe(void);
 static void incnmaster(const Arg *arg);
+static Bool interruptslide(Display *d, XEvent *e, XPointer found);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
@@ -218,7 +235,9 @@ static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
 static void motionnotify(XEvent *e);
 static void movemouse(const Arg *arg);
+static int neighbourtag(int t, int dx, int dy);
 static Client *nexttiled(Client *c);
+static double now(void);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
 static void quit(const Arg *arg);
@@ -242,8 +261,12 @@ static void setmfact(const Arg *arg);
 static void setup(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
+static void slide(Monitor *m, int t, int dx, int dy, double p);
+static void slidefinish(Monitor *m, int t, int dx, int dy, double from, int commit);
+static int slideprepare(Monitor *m, int t, int dx, int dy);
 static void spawn(const Arg *arg);
 static Monitor *systraytomon(Monitor *m);
+static void swipe(void);
 static void switchtag(const Arg *arg);
 static void tabmode(const Arg *arg);
 static void tag(const Arg *arg);
@@ -287,6 +310,8 @@ static int sw, sh;           /* X display screen geometry width, height */
 static int bh;               /* bar height */
 static int th = 0;           /* tab bar geometry */
 static int lrpad;            /* sum of left and right padding for text */
+static int slidex, slidey;   /* offset at which resizeclient() places windows */
+static int xiopcode = -1;    /* XInput major opcode, -1 without gesture support */
 static int (*xerrorxlib)(Display *, XErrorEvent *);
 static unsigned int numlockmask = 0;
 static void (*handler[LASTEvent]) (XEvent *) = {
@@ -298,6 +323,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[EnterNotify] = enternotify,
 	[Expose] = expose,
 	[FocusIn] = focusin,
+	[GenericEvent] = genericevent,
 	[KeyPress] = keypress,
 	[MappingNotify] = mappingnotify,
 	[MapRequest] = maprequest,
@@ -1151,6 +1177,21 @@ focuswin(const Arg* arg){
   }
 }
 
+void
+genericevent(XEvent *e)
+{
+	XGenericEventCookie *cookie = &e->xcookie;
+	int start;
+
+	if (cookie->extension != xiopcode || !XGetEventData(dpy, cookie))
+		return;
+	start = cookie->evtype == XI_GestureSwipeBegin
+		&& ((XIGestureSwipeEvent *)cookie->data)->detail == SWIPEFINGERS;
+	XFreeEventData(dpy, cookie);
+	if (start)
+		swipe();
+}
+
 Atom
 getatomprop(Client *c, Atom prop)
 {
@@ -1287,6 +1328,29 @@ grabkeys(void)
 }
 
 void
+grabswipe(void)
+{
+	int ev, err, major = 2, minor = 4;
+	unsigned char bits[XIMaskLen(XI_LASTEVENT)] = {0};
+	XIEventMask mask = { XIAllMasterDevices, sizeof bits, bits };
+	XIGrabModifiers mods = { XIAnyModifier, 0 };
+
+	/* touchpad gestures need XInput 2.4 */
+	if (!XQueryExtension(dpy, "XInputExtension", &xiopcode, &ev, &err)
+	|| XIQueryVersion(dpy, &major, &minor) != Success
+	|| major < 2 || (major == 2 && minor < 4)) {
+		xiopcode = -1;
+		return;
+	}
+	XISetMask(bits, XI_GestureSwipeBegin);
+	XISetMask(bits, XI_GestureSwipeUpdate);
+	XISetMask(bits, XI_GestureSwipeEnd);
+	if (XIGrabSwipeGestureBegin(dpy, XIAllMasterDevices, root, XIGrabModeAsync,
+	XIGrabModeAsync, False, &mask, 1, &mods))
+		fputs("dwm: cannot grab touchpad swipes, another program has them\n", stderr);
+}
+
+void
 incnmaster(const Arg *arg)
 {
 	selmon->nmaster = selmon->pertag->nmasters[selmon->pertag->curtag] = MAX(selmon->nmaster + arg->i, 0);
@@ -1319,6 +1383,15 @@ keypress(XEvent *e)
 		&& CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)
 		&& keys[i].func)
 			keys[i].func(&(keys[i].arg));
+}
+
+Bool
+interruptslide(Display *d, XEvent *e, XPointer found)
+{
+	/* only peeks: never matches, so the event stays in the queue */
+	if (e->type == KeyPress || e->type == GenericEvent)
+		*(int *)found = 1;
+	return False;
 }
 
 void
@@ -1519,11 +1592,32 @@ movemouse(const Arg *arg)
 	}
 }
 
+int
+neighbourtag(int t, int dx, int dy)
+{
+	int columns = (LENGTH(tags) + tagrows - 1) / tagrows;
+	int col = t % columns + dx, row = t / columns + dy;
+
+	if (col < 0 || col >= columns || row < 0 || row >= tagrows
+	|| row * columns + col >= (int)LENGTH(tags))
+		return -1;
+	return row * columns + col;
+}
+
 Client *
 nexttiled(Client *c)
 {
 	for (; c && (c->isfloating || !ISVISIBLE(c)); c = c->next);
 	return c;
+}
+
+double
+now(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
 }
 
 void
@@ -1638,8 +1732,8 @@ resizeclient(Client *c, int x, int y, int w, int h)
 {
 	XWindowChanges wc;
 
-	c->oldx = c->x; c->x = wc.x = x;
-	c->oldy = c->y; c->y = wc.y = y;
+	c->oldx = c->x; c->x = x; wc.x = x + slidex;
+	c->oldy = c->y; c->y = y; wc.y = y + slidey;
 	c->oldw = c->w; c->w = wc.width = w;
 	c->oldh = c->h; c->h = wc.height = h;
 	wc.border_width = c->bw;
@@ -1882,13 +1976,92 @@ setfullscreen(Client *c, int fullscreen)
 		arrange(c->mon);
 	}
 }
+/* Follow the fingers until they are lifted, then settle on a tag. */
+void
+swipe(void)
+{
+	Monitor *m = selmon;
+	XEvent ev;
+	XIGestureSwipeEvent *g;
+	struct pollfd pfd = { ConnectionNumber(dpy), POLLIN, 0 };
+	Time last = 0;
+	double x = 0, y = 0, vx = 0, vy = 0, p = 0, v = 0, dt, left, seen = now();
+	int cur = (int)m->pertag->curtag - 1;
+	int axis = 0, dir = 0, newdir, dx = 0, dy = 0, t = -1;
+	int animate = 0, got, done = 0, cancelled = 0;
+
+	if (cur < 0) /* all tags are in view */
+		return;
+	while (!done) {
+		for (got = 0; !done && XCheckTypedEvent(dpy, GenericEvent, &ev); got = 1) {
+			if (!XGetEventData(dpy, &ev.xcookie))
+				continue;
+			g = ev.xcookie.data;
+			if (ev.xcookie.extension != xiopcode)
+				; /* not ours */
+			else if (ev.xcookie.evtype == XI_GestureSwipeUpdate) {
+				dt = last && g->time > last ? g->time - last : 8;
+				last = g->time;
+				seen = now();
+				x += g->delta_x;
+				y += g->delta_y;
+				vx = (vx + g->delta_x / dt) / 2;
+				vy = (vy + g->delta_y / dt) / 2;
+			} else if (ev.xcookie.evtype == XI_GestureSwipeEnd) {
+				done = 1;
+				cancelled = g->flags & XIGestureSwipeEventCancelled;
+				if (last && g->time > last + 80) /* fingers rested before the lift */
+					vx = vy = 0;
+			}
+			XFreeEventData(dpy, &ev.xcookie);
+		}
+		if (!got) { /* everything read so far is dealt with, wait for more */
+			left = seen + SWIPEIDLE - now();
+			if (left <= 0 || !poll(&pfd, 1, left + 1))
+				done = cancelled = 1;
+			continue;
+		}
+
+		/* stick to the direction of the first few steps */
+		if (!axis && MAX(x * x, y * y) >= 8 * 8)
+			axis = x * x >= y * y ? 1 : 2;
+		if (!axis)
+			continue;
+		/* positive: towards the tag on the right or below */
+		p = axis == 1 ? SWIPEDIRX * x / SWIPEX : SWIPEDIRY * y / SWIPEY;
+		v = axis == 1 ? SWIPEDIRX * vx : SWIPEDIRY * vy;
+		newdir = p < 0 ? -1 : 1;
+		p = MIN(1, p * newdir);
+		v *= newdir;
+		if (newdir != dir) {
+			if (animate)
+				showhide(m->stack);
+			dir = newdir;
+			dx = axis == 1 ? dir : 0;
+			dy = axis == 2 ? dir : 0;
+			t = neighbourtag(cur, dx, dy);
+			animate = t >= 0 && slideprepare(m, t, dx, dy);
+		}
+		if (animate)
+			slide(m, t, dx, dy, p);
+	}
+	if (t < 0) /* no tag on that side */
+		return;
+	done = !cancelled && (p >= SWIPESNAP ? v > -SWIPEFLICK : v > SWIPEFLICK);
+	if (animate)
+		slidefinish(m, t, dx, dy, p, done);
+	else if (done)
+		view(&(Arg){ .ui = 1 << t });
+}
+
 void switchtag(const Arg *arg)
 {
     unsigned int columns;
     unsigned int new_tagset = 0;
     unsigned int pos, i;
-    int col, row;
+    int col, row, dx, dy, busy = 0;
     Arg new_arg;
+    XEvent ev;
 
     columns = LENGTH(tags) / tagrows + ((LENGTH(tags) % tagrows > 0) ? 1 : 0);
 
@@ -1951,7 +2124,16 @@ void switchtag(const Arg *arg)
         tag(&new_arg);
     }
     if (arg->ui & SWITCHTAG_VIEW) {
-        view (&new_arg);
+        dx = !!(arg->ui & SWITCHTAG_RIGHT) - !!(arg->ui & SWITCHTAG_LEFT);
+        dy = !!(arg->ui & SWITCHTAG_DOWN) - !!(arg->ui & SWITCHTAG_UP);
+        for (i = 0; i < LENGTH(tags) && new_tagset != 1 << i; i++);
+        /* do not fall behind while the key is held down */
+        XCheckIfEvent(dpy, &ev, interruptslide, (XPointer)&busy);
+        if (!busy && i < LENGTH(tags) && !(arg->ui & (SWITCHTAG_TAG | SWITCHTAG_TOGGLETAG))
+        && slideprepare(selmon, i, dx, dy))
+            slidefinish(selmon, i, dx, dy, 0, 1);
+        else
+            view (&new_arg);
     }
     if (arg->ui & SWITCHTAG_TOGGLEVIEW) {
         toggleview (&new_arg);
@@ -2071,6 +2253,7 @@ setup(void)
 	XChangeWindowAttributes(dpy, root, CWEventMask|CWCursor, &wa);
 	XSelectInput(dpy, root, wa.event_mask);
 	grabkeys();
+	grabswipe();
 	focus(NULL);
 }
 
@@ -2103,6 +2286,96 @@ showhide(Client *c)
 		showhide(c->snext);
 		XMoveWindow(dpy, c->win, WIDTH(c) * -2, c->y);
 	}
+}
+
+/* Draw the current view slid by p (0..1) towards tag t, which lies one screen
+ * away in direction dx, dy. Only moves the windows, c->x and c->y stay. */
+void
+slide(Monitor *m, int t, int dx, int dy, double p)
+{
+	Client *c;
+	int x = -dx * p * m->mw, y = -dy * p * m->mh;
+
+	for (c = m->clients; c; c = c->next)
+		if (ISVISIBLE(c))
+			XMoveWindow(dpy, c->win, c->x + x, c->y + y);
+		else if (c->tags & 1 << t)
+			XMoveWindow(dpy, c->win, c->x + x + dx * m->mw, c->y + y + dy * m->mh);
+	XSync(dpy, False);
+}
+
+/* Slide the rest of the way to tag t (commit) or back again. */
+void
+slidefinish(Monitor *m, int t, int dx, int dy, double from, int commit)
+{
+	double p, start = now(), to = commit ? 1 : 0;
+	double len = MAX(1, SWIPEMS * (commit ? 1 - from : from));
+	struct timespec frame = { 0, 8000000 };
+	int interrupted = 0;
+	Arg arg = { .ui = 1 << t };
+	XEvent ev;
+
+	while (!interrupted && (p = (now() - start) / len) < 1) {
+		p = 1 - (1 - p) * (1 - p) * (1 - p); /* ease out */
+		slide(m, t, dx, dy, from + (to - from) * p);
+		nanosleep(&frame, NULL);
+		XCheckIfEvent(dpy, &ev, interruptslide, (XPointer)&interrupted);
+	}
+	if (commit)
+		view(&arg);
+	else
+		showhide(m->stack);
+	/* windows passing under the pointer must not take the focus */
+	XSync(dpy, False);
+	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
+}
+
+/* Lay out tag t one screen away in direction dx, dy.
+ * Returns 0 if the switch should not be animated. */
+int
+slideprepare(Monitor *m, int t, int dx, int dy)
+{
+	Client *c;
+	Monitor saved;
+	XWindowChanges wc;
+	int n = 0;
+
+	if (mons->next) /* windows would slide across the other monitors */
+		return 0;
+	for (c = m->clients; c; c = c->next) {
+		if (ISVISIBLE(c) && c->tags & 1 << t) /* is on both tags */
+			return 0;
+		if (ISVISIBLE(c) || c->tags & 1 << t)
+			n++;
+	}
+	if (!n)
+		return 0;
+
+	/* borrow the settings of tag t, like view() */
+	saved = *m;
+	m->tagset[m->seltags] = 1 << t;
+	m->nmaster = m->pertag->nmasters[t + 1];
+	m->mfact = m->pertag->mfacts[t + 1];
+	m->sellt = m->pertag->sellts[t + 1];
+	m->lt[0] = m->pertag->ltidxs[t + 1][0];
+	m->lt[1] = m->pertag->ltidxs[t + 1][1];
+	m->showbar = m->pertag->showbars[t + 1];
+	slidex = dx * m->mw;
+	slidey = dy * m->mh;
+	updatebarpos(m);
+	if (m->lt[m->sellt]->arrange) {
+		m->lt[m->sellt]->arrange(m);
+		wc.stack_mode = Below;
+		wc.sibling = m->barwin;
+		for (c = m->stack; c; c = c->snext)
+			if (!c->isfloating && ISVISIBLE(c)) {
+				XConfigureWindow(dpy, c->win, CWSibling|CWStackMode, &wc);
+				wc.sibling = c->win;
+			}
+	}
+	slidex = slidey = 0;
+	*m = saved;
+	return 1;
 }
 
 void
