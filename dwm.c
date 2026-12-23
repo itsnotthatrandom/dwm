@@ -492,10 +492,13 @@ buttonpress(XEvent *e)
 	}
 	if (ev->window == selmon->barwin) {
 		i = x = 0;
-		if (drawtagmask & DRAWCLASSICTAGS)
-		do
-			x += TEXTW(tags[i]);
-		while (ev->x >= x && ++i < LENGTH(tags));
+		if (drawtagmask & DRAWCLASSICTAGS) {
+			do
+				x += TEXTW(tags[i]);
+			while (ev->x >= x && ++i < LENGTH(tags));
+		} else {
+			i = LENGTH(tags); /* no classic tags drawn, so none was clicked */
+		}
 		if (i < LENGTH(tags)) {
 			click = ClkTagBar;
 			arg.ui = 1 << i;
