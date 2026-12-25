@@ -128,7 +128,6 @@ typedef struct {
 } Layout;
 
 typedef struct Pertag Pertag;
-#define MAXTABS 50
 
 struct Monitor {
 	char ltsymbol[16];
@@ -152,7 +151,6 @@ struct Monitor {
 	Window barwin;
 	Window tabwin;
 	int ntabs;
-	int tab_widths[MAXTABS];
 	const Layout *lt[2];
 	Pertag *pertag;
 };
@@ -516,23 +514,11 @@ buttonpress(XEvent *e)
 		else
 			click = ClkWinTitle;
 	}
-	if(ev->window == selmon->tabwin) {
-		i = 0; x = 0;
-		for(c = selmon->clients; c; c = c->next){
-			if(!ISVISIBLE(c)) continue;
-			x += selmon->tab_widths[i];
-			if (ev->x > x)
-				++i;
-			else
-				break;
-			if(i >= m->ntabs) break;
-		}
-		if(c) {
-			click = ClkTabBar;
-			arg.ui = i;
-		}
-	}
-	else if((c = wintoclient(ev->window))) {
+	if (ev->window == selmon->tabwin && m->ntabs) {
+		click = ClkTabBar;
+		/* the last tab also has the leftover pixels */
+		arg.ui = MIN(ev->x / (m->mw / m->ntabs), m->ntabs - 1);
+	} else if ((c = wintoclient(ev->window))) {
 		focus(c);
 		restack(selmon);
 		XAllowEvents(dpy, ReplayPointer, CurrentTime);
@@ -925,11 +911,11 @@ drawtab(Monitor *m)
 	int i = 0, x = 0, w, tw;
 
 	m->ntabs = 0;
-	for (c = m->clients; c && m->ntabs < MAXTABS; c = c->next)
+	for (c = m->clients; c; c = c->next)
 		if (ISVISIBLE(c))
 			m->ntabs++;
 
-	for (c = m->clients; c && i < m->ntabs; c = c->next) {
+	for (c = m->clients; c; c = c->next) {
 		if (!ISVISIBLE(c))
 			continue;
 		w = m->mw / m->ntabs;
@@ -938,8 +924,8 @@ drawtab(Monitor *m)
 		tw = TEXTW(c->name);
 		drw_setscheme(drw, scheme[c == m->sel ? SchemeSelTab : SchemeNorm]);
 		drw_text(drw, x, 0, w, th, tw < w ? (w - tw) / 2 : lrpad / 2, c->name, 0);
-		m->tab_widths[i++] = w;
 		x += w;
+		i++;
 	}
 	drw_map(drw, m->tabwin, 0, 0, m->mw, th);
 }
