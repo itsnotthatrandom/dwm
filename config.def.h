@@ -38,12 +38,9 @@ static const char *colors[][3]      = {
 };
 
 /* tagging */
-static const char *tags[] = {"🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "🌓", "🌔", "🌕"};
+static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }; /* only their number matters */
 
 /* grid of tags */
-#define DRAWCLASSICTAGS             1 << 0
-#define DRAWTAGGRID                 1 << 1
-
 #define SWITCHTAG_UP                1 << 0
 #define SWITCHTAG_DOWN              1 << 1
 #define SWITCHTAG_LEFT              1 << 2
@@ -53,7 +50,6 @@ static const char *tags[] = {"🌕", "🌖", "🌗", "🌘", "🌑", "🌒", "�
 #define SWITCHTAG_VIEW              1 << 6
 #define SWITCHTAG_TOGGLEVIEW        1 << 7
 
-static const unsigned int drawtagmask = DRAWTAGGRID; /* | DRAWCLASSICTAGS to show classic row of tags */
 static const int tagrows = 3;
 
 static const Rule rules[] = {

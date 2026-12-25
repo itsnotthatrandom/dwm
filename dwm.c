@@ -57,6 +57,7 @@
 #define WIDTH(X)                ((X)->w + 2 * (X)->bw)
 #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
 #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
+#define TAGCOLS                 ((LENGTH(tags) + tagrows - 1) / tagrows)
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
 
 /* touchpad swipe between tags */
@@ -500,13 +501,12 @@ void
 buttonpress(XEvent *e)
 {
 	unsigned int i, x, click;
-	unsigned int columns;
+	int h = bh / tagrows;
 	Arg arg = {0};
 	Client *c;
 	Monitor *m;
 	XButtonPressedEvent *ev = &e->xbutton;
 
-	columns = LENGTH(tags) / tagrows + ((LENGTH(tags) % tagrows > 0) ? 1 : 0);
 	click = ClkRootWin;
 	/* focus monitor if necessary */
 	if ((m = wintomon(ev->window)) && m != selmon) {
@@ -515,28 +515,13 @@ buttonpress(XEvent *e)
 		focus(NULL);
 	}
 	if (ev->window == selmon->barwin) {
-		i = x = 0;
-		if (drawtagmask & DRAWCLASSICTAGS) {
-			do
-				x += TEXTW(tags[i]);
-			while (ev->x >= x && ++i < LENGTH(tags));
-		} else {
-			i = LENGTH(tags); /* no classic tags drawn, so none was clicked */
-		}
-		if (i < LENGTH(tags)) {
-			click = ClkTagBar;
-			arg.ui = 1 << i;
-		} else if(ev->x < x + columns * (bh / tagrows) + 1 && (drawtagmask & DRAWTAGGRID)) {
+		x = TAGCOLS * h + 1;
+		if (ev->x < x) {
 			click = ClkTagBar;
 			/* leftover pixels at the edges belong to the last column and row */
-			i = MIN((ev->x - x) / (bh / tagrows), columns - 1);
-			i = i + columns * MIN(ev->y / (bh / tagrows), tagrows - 1);
-			if (i >= LENGTH(tags)) {
-				i = LENGTH(tags) - 1;
-			}
-			arg.ui = 1 << i;
-		}
-		else if(ev->x < x + TEXTW(selmon->ltsymbol) + columns * (bh / tagrows) + 1)
+			i = MIN(ev->x / h, TAGCOLS - 1) + TAGCOLS * MIN(ev->y / h, tagrows - 1);
+			arg.ui = 1 << MIN(i, LENGTH(tags) - 1);
+		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
 			click = ClkLtSymbol;
 		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad / 2 - 2 - (int)getsystraywidth())
 			click = ClkStatusText;
@@ -898,7 +883,7 @@ drawbar(Monitor *m)
 	int x, w, tw = 0, stw = 0;
 	int boxs = drw->fonts->h / 9;
 	int boxw = drw->fonts->h / 6 + 2;
-	unsigned int i, occ = 0, urg = 0;
+	unsigned int occ = 0, urg = 0;
 	Client *c;
 
 	if (!m->showbar)
@@ -921,21 +906,7 @@ drawbar(Monitor *m)
 			urg |= c->tags;
 	}
 	x = 0;
-	if (drawtagmask & DRAWCLASSICTAGS){
-    for (i = 0; i < LENGTH(tags); i++) {
-      w = TEXTW(tags[i]);
-      if (occ & 1 << i){
-        drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeOcc]);	
-      } else {
-        drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
-      }
-      drw_text(drw, x, 0, w, bh, lrpad / 2, tags[i], urg & 1 << i);
-      x += w;
-    }
-  }
-	if (drawtagmask & DRAWTAGGRID) {
-		drawtaggrid(m,&x,occ,urg);
-	}
+	drawtaggrid(m, &x, occ, urg);
 	w = TEXTW(m->ltsymbol);
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
