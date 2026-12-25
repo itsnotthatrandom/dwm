@@ -148,7 +148,6 @@ struct Monitor {
 	Monitor *next;
 	Window barwin;
 	Window tabwin;
-	int ntabs;
 	const Layout *lt[2];
 	unsigned int curtag, prevtag; /* tag whose settings are in use, 0 for all tags */
 	Monitor *pertag;      /* settings of each tag */
@@ -192,15 +191,13 @@ static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static void drawtab(Monitor *m);
-static void drawtabs(void);
-static int drawtaggrid(Monitor *m, unsigned int occ, unsigned int urg);
 static void enternotify(XEvent *e);
 static void expose(XEvent *e);
 static void focus(Client *c);
 static void focusin(XEvent *e);
 static void focusmon(const Arg *arg);
 static void focusstack(const Arg *arg);
-static void focuswin(const Arg *arg);
+static void focustab(const Arg *arg);
 static void genericevent(XEvent *e);
 static Atom getatomprop(Client *c, Atom prop);
 static int getrootptr(int *x, int *y);
@@ -223,6 +220,7 @@ static void movemouse(const Arg *arg);
 static int neighbourtag(int t, int dx, int dy, int wrap);
 static Client *nexttiled(Client *c);
 static double now(void);
+static int nvisible(Monitor *m);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
 static void quit(const Arg *arg);
@@ -293,8 +291,6 @@ static char stext[256];
 static int screen;
 static int sw, sh;           /* X display screen geometry width, height */
 static int bh;               /* bar height */
-static int th = 0;           /* tab bar geometry */
-static int lrpad;            /* sum of left and right padding for text */
 static int slidex, slidey;   /* offset at which resizeclient() places windows */
 static int xiopcode = -1;    /* XInput major opcode, -1 without gesture support */
 static int (*xerrorxlib)(Display *, XErrorEvent *);
@@ -458,7 +454,7 @@ arrangemon(Monitor *m)
 	resizebarwin(m);
 	if (m == selmon)
 		updatesystray();
-	XMoveResizeWindow(dpy, m->tabwin, m->wx, m->ty, m->ww, th);
+	XMoveResizeWindow(dpy, m->tabwin, m->wx, m->ty, m->ww, bh);
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", m->lt[m->sellt]->symbol);
 	if (m->lt[m->sellt]->arrange)
 		m->lt[m->sellt]->arrange(m);
@@ -508,11 +504,9 @@ buttonpress(XEvent *e)
 			click = ClkStatusText;
 		else
 			click = ClkWinTitle;
-	}
-	if (ev->window == selmon->tabwin && m->ntabs) {
+	} else if (ev->window == selmon->tabwin) {
 		click = ClkTabBar;
-		/* the last tab also has the leftover pixels */
-		arg.ui = MIN(ev->x / (m->mw / m->ntabs), m->ntabs - 1);
+		arg.i = ev->x;
 	} else if ((c = wintoclient(ev->window))) {
 		focus(c);
 		restack(selmon);
@@ -582,7 +576,6 @@ cleanupmon(Monitor *mon)
 	}
 	XUnmapWindow(dpy, mon->barwin);
 	XDestroyWindow(dpy, mon->barwin);
-	XUnmapWindow(dpy, mon->tabwin);
 	XDestroyWindow(dpy, mon->tabwin);
 	free(mon->pertag);
 	free(mon);
@@ -768,7 +761,6 @@ createmon(void)
 	m->showbar = showbar;
 	m->showtab = showtab;
 	m->topbar = topbar;
-	m->ntabs = 0;
 	m->lt[0] = &layouts[0];
 	m->lt[1] = &layouts[1 % LENGTH(layouts)];
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", layouts[0].symbol);
@@ -835,12 +827,13 @@ dirtomon(int dir)
 void
 drawbar(Monitor *m)
 {
-	int x, w, tw = 0, stw = 0;
+	int x, w, in, tw = 0, stw = 0, h = bh / tagrows;
 	int boxs = drw->fonts->h / 9;
 	int boxw = drw->fonts->h / 6 + 2;
-	unsigned int occ = 0, urg = 0;
+	unsigned int i, occ = 0, urg = 0, sel = m->tagset[m->seltags];
 	Client *c;
 
+	drawtab(m);
 	if (!m->showbar)
 		return;
 
@@ -860,7 +853,18 @@ drawbar(Monitor *m)
 		if (c->isurgent)
 			urg |= c->tags;
 	}
-	x = drawtaggrid(m, occ, urg);
+	/* the lines of the grid, they also fill the squares of the selected tags */
+	x = TAGCOLS * h + 1;
+	drw_setscheme(drw, scheme[SchemeSel]);
+	drw_rect(drw, 0, 0, x, bh, 1, 0);
+	for (i = 0; i < LENGTH(tags); i++) {
+		if (sel & ~urg & 1 << i)
+			continue;
+		in = sel & 1 << i ? h / 4 : 0; /* selected and urgent: only the middle */
+		drw_setscheme(drw, scheme[urg & 1 << i ? SchemeUrg : occ & 1 << i ? SchemeOcc : SchemeNorm]);
+		drw_rect(drw, i % TAGCOLS * h + 1 + in, i / TAGCOLS * h + 1 + in,
+			h - 1 - 2 * in, h - 1 - 2 * in, 1, !(occ & 1 << i));
+	}
 	w = TEXTW(m->ltsymbol);
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
@@ -892,63 +896,19 @@ void
 drawtab(Monitor *m)
 {
 	Client *c;
-	int i = 0, x = 0, w, tw;
+	int x = 0, w, n = nvisible(m);
 
-	m->ntabs = 0;
-	for (c = m->clients; c; c = c->next)
-		if (ISVISIBLE(c))
-			m->ntabs++;
-
+	if (m->ty < 0) /* hidden */
+		return;
 	for (c = m->clients; c; c = c->next) {
 		if (!ISVISIBLE(c))
 			continue;
-		w = m->mw / m->ntabs;
-		if (i == m->ntabs - 1) /* the last tab takes the leftover pixels */
-			w += m->mw % m->ntabs;
-		tw = TEXTW(c->name);
+		w = (m->ww - x) / n--;
 		drw_setscheme(drw, scheme[c == m->sel ? SchemeSelTab : SchemeNorm]);
-		drw_text(drw, x, 0, w, th, tw < w ? (w - tw) / 2 : lrpad / 2, c->name, 0);
+		drw_text(drw, x, 0, w, bh, MAX(lrpad, w - (int)TEXTW(c->name) + lrpad) / 2, c->name, 0);
 		x += w;
-		i++;
 	}
-	drw_map(drw, m->tabwin, 0, 0, m->mw, th);
-}
-
-void
-drawtabs(void)
-{
-	Monitor *m;
-
-	for (m = mons; m; m = m->next)
-		drawtab(m);
-}
-
-/* Returns the width of the grid. */
-int
-drawtaggrid(Monitor *m, unsigned int occ, unsigned int urg)
-{
-	int i, x, y, in, sel, h = bh / tagrows;
-
-	/* the lines between the squares */
-	XSetForeground(dpy, drw->gc, scheme[SchemeSel][ColFg].pixel);
-	XFillRectangle(dpy, drw->drawable, drw->gc, 0, 0, TAGCOLS * h + 1, bh);
-
-	for (i = 0; i < LENGTH(tags); i++) {
-		x = i % TAGCOLS * h + 1;
-		y = i / TAGCOLS * h + 1;
-		sel = m->tagset[m->seltags] & 1 << i;
-		XSetForeground(dpy, drw->gc, sel ? scheme[SchemeSel][ColFg].pixel
-			: occ & 1 << i ? scheme[SchemeOcc][ColFg].pixel
-			: scheme[SchemeNorm][ColBg].pixel);
-		XFillRectangle(dpy, drw->drawable, drw->gc, x, y, h - 1, h - 1);
-		/* urgent: fill the square, or only its middle if the tag is selected */
-		if (urg & 1 << i) {
-			in = sel ? h / 4 : 0;
-			XSetForeground(dpy, drw->gc, scheme[SchemeUrg][ColFg].pixel);
-			XFillRectangle(dpy, drw->drawable, drw->gc, x + in, y + in, h - 1 - 2 * in, h - 1 - 2 * in);
-		}
-	}
-	return TAGCOLS * h + 1;
+	drw_map(drw, m->tabwin, 0, 0, m->ww, bh);
 }
 
 void
@@ -978,7 +938,6 @@ expose(XEvent *e)
 
 	if (ev->count == 0 && (m = wintomon(ev->window))) {
 		drawbar(m);
-		drawtab(m);
 		if (m == selmon)
 			updatesystray();
 	}
@@ -1007,7 +966,6 @@ focus(Client *c)
 	}
 	selmon->sel = c;
 	drawbars();
-	drawtabs();
 }
 
 /* there are some broken focus acquiring clients needing extra handling */
@@ -1060,19 +1018,19 @@ focusstack(const Arg *arg)
 	}
 }
 
+/* Focus the window whose tab is at x position arg->i. */
 void
-focuswin(const Arg *arg)
+focustab(const Arg *arg)
 {
-	int iwin = arg->i;
 	Client *c;
+	int x = 0, n = nvisible(selmon);
 
-	for (c = selmon->clients; c && (iwin || !ISVISIBLE(c)); c = c->next)
-		if (ISVISIBLE(c))
-			--iwin;
-	if (c) {
-		focus(c);
-		restack(selmon);
-	}
+	for (c = selmon->clients; c; c = c->next)
+		if (ISVISIBLE(c) && arg->i < (x += (selmon->ww - x) / n--)) {
+			focus(c);
+			restack(selmon);
+			return;
+		}
 }
 
 void
@@ -1526,6 +1484,18 @@ now(void)
 	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
 }
 
+/* The number of windows in view. */
+int
+nvisible(Monitor *m)
+{
+	Client *c;
+	int n = 0;
+
+	for (c = m->clients; c; c = c->next)
+		n += !!ISVISIBLE(c);
+	return n;
+}
+
 void
 pop(Client *c)
 {
@@ -1571,14 +1541,14 @@ propertynotify(XEvent *e)
 		case XA_WM_HINTS:
 			updatewmhints(c);
 			drawbars();
-			drawtabs();
 			break;
 		}
 		if (ev->atom == XA_WM_NAME || ev->atom == netatom[NetWMName]) {
 			updatetitle(c);
 			if (c == c->mon->sel)
 				drawbar(c->mon);
-			drawtab(c->mon);
+			else
+				drawtab(c->mon);
 		}
 		if (ev->atom == netatom[NetWMWindowType])
 			updatewindowtype(c);
@@ -1726,7 +1696,6 @@ restack(Monitor *m)
 	XWindowChanges wc;
 
 	drawbar(m);
-	drawtab(m);
 	if (!m->sel)
 		return;
 	if (m->sel->isfloating || !m->lt[m->sellt]->arrange)
@@ -2058,9 +2027,7 @@ setup(void)
 	drw = drw_create(dpy, screen, root, sw, sh);
 	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
 		die("no fonts could be loaded.");
-	lrpad = 12;
 	bh = drw->fonts->h + 2;
-	th = bh;
 	updategeom();
 	/* init atoms */
 	utf8string = XInternAtom(dpy, "UTF8_STRING", False);
@@ -2453,7 +2420,7 @@ updatebars(void)
 		if (m == selmon)
 			XMapRaised(dpy, systray->win);
 		XMapRaised(dpy, m->barwin);
-		m->tabwin = XCreateWindow(dpy, root, m->wx, m->ty, m->ww, th, 0, DefaultDepth(dpy, screen),
+		m->tabwin = XCreateWindow(dpy, root, m->wx, m->ty, m->ww, bh, 0, DefaultDepth(dpy, screen),
 						CopyFromParent, DefaultVisual(dpy, screen),
 						CWOverrideRedirect|CWBackPixmap|CWEventMask, &wa);
 		XDefineCursor(dpy, m->tabwin, cursor[CurNormal]->cursor);
@@ -2465,30 +2432,17 @@ updatebars(void)
 void
 updatebarpos(Monitor *m)
 {
-	Client *c;
-	int nvis = 0;
-
 	m->wy = m->my;
 	m->wh = m->mh;
 	if (m->showbar) {
 		m->wh -= bh;
 		m->by = m->topbar ? m->wy : m->wy + m->wh;
-		if (m->topbar)
-			m->wy += bh;
-	} else {
+		m->wy = m->topbar ? m->wy + bh : m->wy;
+	} else
 		m->by = -bh;
-	}
-
-	for (c = m->clients; c; c = c->next)
-		if (ISVISIBLE(c))
-			++nvis;
-
-	if (m->showtab && nvis > 1 && m->lt[m->sellt]->arrange == monocle) {
-		m->wh -= th;
-		m->ty = m->wy + m->wh;
-	} else {
-		m->ty = -th;
-	}
+	m->ty = -bh;
+	if (m->showtab && m->lt[m->sellt]->arrange == monocle && nvisible(m) > 1)
+		m->ty = m->wy + (m->wh -= bh);
 }
 
 void

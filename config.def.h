@@ -6,26 +6,27 @@
 static const unsigned int borderpx  = 0;        /* border pixel of windows */
 static const unsigned int snap      = 32;       /* snap pixel */
 static const unsigned int systrayspacing = 2;   /* systray spacing */
+static const int lrpad              = 12;       /* sum of left and right padding for text */
 static const int showbar            = 1;        /* 0 means no bar */
 static const int topbar             = 1;        /* 0 means bottom bar */
 static const int showtab            = 1;        /* 0 means no tab bar, else it is shown in monocle with several windows */
 
 static const char *fonts[]          = {"FiraCode Nerd Font Propo:pixelsize=26:antialias=true:autohint=true" };
 static const char dmenufont[]       = "FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true";
-static const char col_RED[]       = "#FF0000";
 static const char col_gray1[]       = "#222222";
 static const char col_gray2[]       = "#444444";
 static const char col_gray3[]       = "#bbbbbb";
 static const char col_gray4[]       = "#eeeeee";
 static const char col_cyan[]        = "#005577";
 static const char col_green[]       = "#009977";
+static const char col_red[]         = "#ff0000";
 static const char *colors[][3]      = {
-	/*               fg         bg         border   */
-	[SchemeNorm] = { col_gray3, col_gray1, col_gray2 },
-	[SchemeSel]  = { col_green, col_gray1, col_gray2 },
-	[SchemeOcc] =  { col_cyan,  col_gray1, col_gray2 },
-	[SchemeSelTab] = { col_gray4,  col_cyan, col_gray2 },
-	[SchemeUrg] = { col_RED,  col_gray1, col_gray2 },
+	/*                 fg         bg         border   */
+	[SchemeNorm]   = { col_gray3, col_gray1, col_gray2 },
+	[SchemeSel]    = { col_green, col_gray1, col_gray2 },
+	[SchemeOcc]    = { col_cyan,  col_gray1, col_gray2 },
+	[SchemeSelTab] = { col_gray4, col_cyan,  col_gray2 },
+	[SchemeUrg]    = { col_red,   col_gray1, col_gray2 },
 };
 
 /* tagging */
@@ -156,7 +157,7 @@ static const Key keys[] = {
 };
 
 /* button definitions */
-/* click can be ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle, ClkClientWin, or ClkRootWin */
+/* click can be ClkTagBar, ClkTabBar, ClkLtSymbol, ClkStatusText, ClkWinTitle, ClkClientWin, or ClkRootWin */
 static const Button buttons[] = {
 	/* click                event mask      button          function        argument */
 	{ ClkLtSymbol,          0,              Button1,        setlayout,      {0} },
@@ -170,6 +171,6 @@ static const Button buttons[] = {
 	{ ClkTagBar,            0,              Button3,        toggleview,     {0} },
 	{ ClkTagBar,            MODKEY,         Button1,        tag,            {0} },
 	{ ClkTagBar,            MODKEY,         Button3,        toggletag,      {0} },
-	{ ClkTabBar,            0,              Button1,        focuswin,       {0} },
+	{ ClkTabBar,            0,              Button1,        focustab,       {0} },
 };
 
