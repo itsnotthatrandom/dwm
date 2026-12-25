@@ -195,6 +195,7 @@ static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static void drawtab(Monitor *m);
+static void drawtabs(void);
 static int drawtaggrid(Monitor *m, unsigned int occ, unsigned int urg);
 static void enternotify(XEvent *e);
 static void expose(XEvent *e);
@@ -918,53 +919,38 @@ drawbars(void)
 }
 
 void
-drawtabs(void) {
-	Monitor *m;
+drawtab(Monitor *m)
+{
+	Client *c;
+	int i = 0, x = 0, w, tw;
 
-	for(m = mons; m; m = m->next)
-		drawtab(m);
+	m->ntabs = 0;
+	for (c = m->clients; c && m->ntabs < MAXTABS; c = c->next)
+		if (ISVISIBLE(c))
+			m->ntabs++;
+
+	for (c = m->clients; c && i < m->ntabs; c = c->next) {
+		if (!ISVISIBLE(c))
+			continue;
+		w = m->mw / m->ntabs;
+		if (i == m->ntabs - 1) /* the last tab takes the leftover pixels */
+			w += m->mw % m->ntabs;
+		tw = TEXTW(c->name);
+		drw_setscheme(drw, scheme[c == m->sel ? SchemeSelTab : SchemeNorm]);
+		drw_text(drw, x, 0, w, th, tw < w ? (w - tw) / 2 : lrpad / 2, c->name, 0);
+		m->tab_widths[i++] = w;
+		x += w;
+	}
+	drw_map(drw, m->tabwin, 0, 0, m->mw, th);
 }
 
 void
-drawtab(Monitor *m) {
-	Client *c;
-	int i;
-	int maxsize;
-	int remainder = 0;
-	int x = 0;
-	int w = 0;
+drawtabs(void)
+{
+	Monitor *m;
 
-	/* Calculates number of labels and their width */
-	m->ntabs = 0;
-	for(c = m->clients; c; c = c->next){
-	  if(!ISVISIBLE(c)) continue;
-	  m->tab_widths[m->ntabs] = (int)TEXTW(c->name);
-	  ++m->ntabs;
-	  if(m->ntabs >= MAXTABS) break;
-	}
-
-	if(m->ntabs > 0) remainder = m->mw % m->ntabs;
-	maxsize = (1.0 / (double)m->ntabs) * m->mw;
-
-	i = 0;
-	int tm; /* middle of the tab*/
-	for(c = m->clients; c; c = c->next){
-	  if(!ISVISIBLE(c)) continue;
-	  if(i >= m->ntabs) break;
-	  m->tab_widths[i] = maxsize;
-	  /* add the remainder to the last tab so there is no leftover space left*/
-	  if(remainder && i == m->ntabs - 1) m->tab_widths[i] += remainder;
-	  w = m->tab_widths[i];
-	  drw_setscheme(drw, scheme[(c == m->sel) ? SchemeSelTab : SchemeNorm]);
-	  tm = (m->tab_widths[i] - (int)TEXTW(c->name)) / 2;
-	  tm = (int)TEXTW(c->name) >= m->tab_widths[i] ? lrpad / 2 : tm;
-	  drw_text(drw, x, 0, w, th, tm, c->name, 0);
-	  x += w;
-	  ++i;
-	}
-
-	drw_setscheme(drw, scheme[SchemeNorm]);
-	drw_map(drw, m->tabwin, 0, 0, m->mw, th);
+	for (m = mons; m; m = m->next)
+		drawtab(m);
 }
 
 /* Returns the width of the grid. */
