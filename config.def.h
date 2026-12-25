@@ -137,6 +137,9 @@ static const Key keys[] = {
 	TAGKEYS(                        XK_9,                      8)
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 
+	/* power mode menu */
+	{ MODKEY|ShiftMask,             XK_p,      spawn,          SHCMD("m=$(printf 'power-saver\\nbalanced\\nperformance\\n' | dmenu -fn 'FiraCode Nerd Font Mono:pixelsize=26' -p \"Power: $(powerprofilesctl get)\") && powerprofilesctl set \"$m\"") },
+
 	/* audio */
 	{ 0,                            XF86XK_AudioRaiseVolume, spawn, SHCMD("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+") },
 	{ 0,                            XF86XK_AudioLowerVolume, spawn, SHCMD("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-") },
