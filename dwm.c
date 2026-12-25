@@ -207,7 +207,7 @@ static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static void drawtab(Monitor *m);
-static void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ, unsigned int urg);
+static int drawtaggrid(Monitor *m, unsigned int occ, unsigned int urg);
 static void enternotify(XEvent *e);
 static void expose(XEvent *e);
 static void focus(Client *c);
@@ -905,8 +905,7 @@ drawbar(Monitor *m)
 		if (c->isurgent)
 			urg |= c->tags;
 	}
-	x = 0;
-	drawtaggrid(m, &x, occ, urg);
+	x = drawtaggrid(m, occ, urg);
 	w = TEXTW(m->ltsymbol);
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
@@ -932,52 +931,6 @@ drawbars(void)
 
 	for (m = mons; m; m = m->next)
 		drawbar(m);
-}
-void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ, unsigned int urg)
-{
-    unsigned int x, y, h, max_x, columns;
-    int invert, i,j, k, in;
-
-    h = bh / tagrows;
-    x = max_x = *x_pos;
-    y = 0;
-    columns = LENGTH(tags) / tagrows + ((LENGTH(tags) % tagrows > 0) ? 1 : 0);
-
-    /* Firstly we will fill the borders of squares */
-
-    XSetForeground(drw->dpy, drw->gc, scheme[SchemeSel][ColFg].pixel);
-    XFillRectangle(dpy, drw->drawable, drw->gc, x, y, h*columns + 1, bh);
-
-    /* We will draw LENGTH(tags) squares in tagraws raws. */
-	  for(j = 0,  i= 0; j < tagrows; j++) {
-        x = *x_pos;
-        for (k = 0; k < columns && i < LENGTH(tags); k++, i++) {
-            invert = m->tagset[m->seltags] & 1 << i ? 0 : 1;
-            /* Select active color for current square */
-            XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColFg].pixel :
-                                scheme[SchemeNorm][ColBg].pixel);
-            XFillRectangle(dpy, drw->drawable, drw->gc, x+1, y+1, h-1, h-1);
-
-            if (occ & 1 << i) {
-                XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColFg].pixel :
-                                scheme[SchemeOcc][ColFg].pixel);
-                XFillRectangle(dpy, drw->drawable, drw->gc, x+1, y+1, h-1, h-1);
-            }
-
-            /* Urgent: fill the square, or only its middle if the tag is selected */
-            if (urg & 1 << i) {
-                in = invert ? 0 : h / 4;
-                XSetForeground(drw->dpy, drw->gc, scheme[SchemeUrg][ColFg].pixel);
-                XFillRectangle(dpy, drw->drawable, drw->gc, x+1+in, y+1+in, h-1-2*in, h-1-2*in);
-            }
-            x += h;
-            if (x > max_x) {
-                max_x = x;
-            }
-        }
-        y += h;
-	  }
-    *x_pos = max_x + 1;
 }
 
 void
@@ -1028,6 +981,34 @@ drawtab(Monitor *m) {
 
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	drw_map(drw, m->tabwin, 0, 0, m->mw, th);
+}
+
+/* Returns the width of the grid. */
+int
+drawtaggrid(Monitor *m, unsigned int occ, unsigned int urg)
+{
+	int i, x, y, in, sel, h = bh / tagrows;
+
+	/* the lines between the squares */
+	XSetForeground(dpy, drw->gc, scheme[SchemeSel][ColFg].pixel);
+	XFillRectangle(dpy, drw->drawable, drw->gc, 0, 0, TAGCOLS * h + 1, bh);
+
+	for (i = 0; i < LENGTH(tags); i++) {
+		x = i % TAGCOLS * h + 1;
+		y = i / TAGCOLS * h + 1;
+		sel = m->tagset[m->seltags] & 1 << i;
+		XSetForeground(dpy, drw->gc, sel ? scheme[SchemeSel][ColFg].pixel
+			: occ & 1 << i ? scheme[SchemeOcc][ColFg].pixel
+			: scheme[SchemeNorm][ColBg].pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, x, y, h - 1, h - 1);
+		/* urgent: fill the square, or only its middle if the tag is selected */
+		if (urg & 1 << i) {
+			in = sel ? h / 4 : 0;
+			XSetForeground(dpy, drw->gc, scheme[SchemeUrg][ColFg].pixel);
+			XFillRectangle(dpy, drw->drawable, drw->gc, x + in, y + in, h - 1 - 2 * in, h - 1 - 2 * in);
+		}
+	}
+	return TAGCOLS * h + 1;
 }
 
 void
