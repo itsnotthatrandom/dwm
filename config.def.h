@@ -22,8 +22,6 @@ static const int toptab				= False;               /* False means bottom tab bar 
 static const char *fonts[]          = {"FiraCode Nerd Font Propo:pixelsize=26:antialias=true:autohint=true" };
 static const char dmenufont[]       = "FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true";
 static const char col_RED[]       = "#FF0000";
-static const char col_GREEN[]       = "#00FF00";
-static const char col_BLUE[]       = "#0000FF";
 static const char col_gray1[]       = "#222222";
 static const char col_gray2[]       = "#444444";
 static const char col_gray3[]       = "#bbbbbb";
@@ -36,7 +34,7 @@ static const char *colors[][3]      = {
 	[SchemeSel]  = { col_green, col_gray1, col_gray2 },
 	[SchemeOcc] =  { col_cyan,  col_gray1, col_gray2 },
 	[SchemeSelTab] = { col_gray4,  col_cyan, col_gray2 },
-	[SchemeRGB] = { col_RED,  col_GREEN, col_BLUE },
+	[SchemeUrg] = { col_RED,  col_gray1, col_gray2 },
 };
 
 /* tagging */

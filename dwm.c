@@ -85,7 +85,7 @@
 
 /* enums */
 enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
-enum { SchemeNorm, SchemeSel, SchemeOcc, SchemeSelTab, SchemeRGB }; /* color schemes */
+enum { SchemeNorm, SchemeSel, SchemeOcc, SchemeSelTab, SchemeUrg }; /* color schemes */
 enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetSystemTray, NetSystemTrayOP, NetSystemTrayOrientation, NetSystemTrayOrientationHorz,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
@@ -208,7 +208,7 @@ static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
 static void drawtab(Monitor *m);
-static void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ);
+static void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ, unsigned int urg);
 static void enternotify(XEvent *e);
 static void expose(XEvent *e);
 static void focus(Client *c);
@@ -937,7 +937,7 @@ drawbar(Monitor *m)
     }
   }
 	if (drawtagmask & DRAWTAGGRID) {
-		drawtaggrid(m,&x,occ);
+		drawtaggrid(m,&x,occ,urg);
 	}
 	w = TEXTW(m->ltsymbol);
 	drw_setscheme(drw, scheme[SchemeNorm]);
@@ -965,10 +965,10 @@ drawbars(void)
 	for (m = mons; m; m = m->next)
 		drawbar(m);
 }
-void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ)
+void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ, unsigned int urg)
 {
     unsigned int x, y, h, max_x, columns;
-    int invert, i,j, k;
+    int invert, i,j, k, in;
 
     h = bh / tagrows;
     x = max_x = *x_pos;
@@ -994,6 +994,13 @@ void drawtaggrid(Monitor *m, int *x_pos, unsigned int occ)
                 XSetForeground(drw->dpy, drw->gc, !invert ? scheme[SchemeSel][ColFg].pixel :
                                 scheme[SchemeOcc][ColFg].pixel);
                 XFillRectangle(dpy, drw->drawable, drw->gc, x+1, y+1, h-1, h-1);
+            }
+
+            /* Urgent: fill the square, or only its middle if the tag is selected */
+            if (urg & 1 << i) {
+                in = invert ? 0 : h / 4;
+                XSetForeground(drw->dpy, drw->gc, scheme[SchemeUrg][ColFg].pixel);
+                XFillRectangle(dpy, drw->drawable, drw->gc, x+1+in, y+1+in, h-1-2*in, h-1-2*in);
             }
             x += h;
             if (x > max_x) {
