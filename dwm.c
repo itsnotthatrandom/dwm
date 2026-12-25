@@ -2526,12 +2526,9 @@ toggleview(const Arg *arg)
 	if (newtagset) {
 		selmon->tagset[selmon->seltags] = newtagset;
 
-		/* prevtag belongs to the other tagset, so it stays as it is */
-		if (newtagset == ~0)
-			selmon->pertag->curtag = 0;
-
-		/* test if the user did not select the same tag */
-		if (!(newtagset & 1 << (selmon->pertag->curtag - 1))) {
+		/* Test if the current tag is still in view, it is 0 after viewing all
+		 * tags. prevtag belongs to the other tagset, so it stays as it is. */
+		if (!selmon->pertag->curtag || !(newtagset & 1 << (selmon->pertag->curtag - 1))) {
 			for (i = 0; !(newtagset & 1 << i); i++) ;
 			selmon->pertag->curtag = i + 1;
 		}
