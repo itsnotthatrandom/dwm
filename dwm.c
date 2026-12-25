@@ -1226,7 +1226,9 @@ getsystraywidth()
 	unsigned int w = 0;
 	Client *i;
 	if(showsystray)
-		for(i = systray->icons; i; w += i->w + systrayspacing, i = i->next) ;
+		for(i = systray->icons; i; i = i->next)
+			if (i->tags) /* mapped */
+				w += i->w + systrayspacing;
 	return w ? w + systrayspacing : 1;
 }
 
@@ -2602,8 +2604,10 @@ unmapnotify(XEvent *e)
 	}
 	else if ((c = wintosystrayicon(ev->window))) {
 		/* KLUDGE! sometimes icons occasionally unmap their windows, but do
-		 * _not_ destroy them. We map those windows back */
-		XMapRaised(dpy, c->win);
+		 * _not_ destroy them. We map those windows back, unless the icon
+		 * asked to be hidden */
+		if (c->tags)
+			XMapRaised(dpy, c->win);
 		updatesystray();
 	}
 }
@@ -2866,9 +2870,10 @@ updatesystrayiconstate(Client *i, XPropertyEvent *ev)
 	int code = 0;
 
 	if (!showsystray || !i || ev->atom != xatom[XembedInfo] ||
-			!(flags = getatomprop(i, xatom[XembedInfo])))
+			ev->state == PropertyDelete)
 		return;
 
+	flags = getatomprop(i, xatom[XembedInfo]);
 	if (flags & XEMBED_MAPPED && !i->tags) {
 		i->tags = 1;
 		code = XEMBED_WINDOW_ACTIVATE;
@@ -2928,6 +2933,10 @@ updatesystray(void)
 		}
 	}
 	for (w = 0, i = systray->icons; i; i = i->next) {
+		if (i->mon != m)
+			i->mon = m;
+		if (!i->tags) /* asked to be hidden */
+			continue;
 		/* make sure the background color stays the same */
 		wa.background_pixel  = scheme[SchemeNorm][ColBg].pixel;
 		XChangeWindowAttributes(dpy, i->win, CWBackPixel, &wa);
@@ -2936,8 +2945,6 @@ updatesystray(void)
 		i->x = w;
 		XMoveResizeWindow(dpy, i->win, i->x, 0, i->w, i->h);
 		w += i->w;
-		if (i->mon != m)
-			i->mon = m;
 	}
 	w = w ? w + systrayspacing : 1;
 	x -= w;
@@ -2946,7 +2953,6 @@ updatesystray(void)
 	wc.stack_mode = Above; wc.sibling = m->barwin;
 	XConfigureWindow(dpy, systray->win, CWX|CWY|CWWidth|CWHeight|CWSibling|CWStackMode, &wc);
 	XMapWindow(dpy, systray->win);
-	XMapSubwindows(dpy, systray->win);
 	/* redraw background */
 	XSetForeground(dpy, drw->gc, scheme[SchemeNorm][ColBg].pixel);
 	XFillRectangle(dpy, systray->win, drw->gc, 0, 0, w, bh);
