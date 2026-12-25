@@ -43,6 +43,17 @@ static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }; /* 
 
 static const int tagrows = 3;
 
+/* touchpad swipe between tags */
+static const int swipefingers   = 3;     /* number of fingers */
+static const double swipex      = 400.0; /* finger travel for one full screen, left/right */
+static const double swipey      = 300.0; /* finger travel for one full screen, up/down */
+static const int swipedirx      = 1;     /* 1: swipe right for the tag on the right, -1: swipe left */
+static const int swipediry      = 1;     /* 1: swipe down for the tag below, -1: swipe up */
+static const double swipesnap   = 0.4;   /* switch when let go past this part of the screen... */
+static const double swipeflick  = 0.5;   /* ...or when moving faster than this (travel per ms) */
+static const int swipems        = 220;   /* duration of a full slide in ms */
+static const int swipeidle      = 3000;  /* give up when the fingers rest this long (ms) */
+
 static const Rule rules[] = {
 	/* xprop(1):
 	 *	WM_CLASS(STRING) = instance, class

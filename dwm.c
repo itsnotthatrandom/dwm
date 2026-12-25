@@ -60,17 +60,6 @@
 #define TAGCOLS                 ((LENGTH(tags) + tagrows - 1) / tagrows)
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
 
-/* touchpad swipe between tags */
-#define SWIPEFINGERS            3      /* number of fingers */
-#define SWIPEX                  400.0  /* finger travel for one full screen, left/right */
-#define SWIPEY                  300.0  /* finger travel for one full screen, up/down */
-#define SWIPEDIRX               1      /* 1: swipe right for the tag on the right, -1: swipe left */
-#define SWIPEDIRY               1      /* 1: swipe down for the tag below, -1: swipe up */
-#define SWIPESNAP               0.4    /* switch when let go past this part of the screen... */
-#define SWIPEFLICK              0.5    /* ...or when moving faster than this (travel per ms) */
-#define SWIPEMS                 220    /* duration of a full slide in ms */
-#define SWIPEIDLE               3000   /* give up when the fingers rest this long (ms) */
-
 #define SYSTEM_TRAY_REQUEST_DOCK    0
 /* XEMBED messages */
 #define XEMBED_EMBEDDED_NOTIFY      0
@@ -1137,7 +1126,7 @@ genericevent(XEvent *e)
 	if (cookie->extension != xiopcode || !XGetEventData(dpy, cookie))
 		return;
 	start = cookie->evtype == XI_GestureSwipeBegin
-		&& ((XIGestureSwipeEvent *)cookie->data)->detail == SWIPEFINGERS;
+		&& ((XIGestureSwipeEvent *)cookie->data)->detail == swipefingers;
 	XFreeEventData(dpy, cookie);
 	if (start)
 		swipe();
@@ -1969,7 +1958,7 @@ swipe(void)
 			XFreeEventData(dpy, &ev.xcookie);
 		}
 		if (!got) { /* everything read so far is dealt with, wait for more */
-			left = seen + SWIPEIDLE - now();
+			left = seen + swipeidle - now();
 			if (left <= 0 || !poll(&pfd, 1, left + 1))
 				done = cancelled = 1;
 			continue;
@@ -1981,8 +1970,8 @@ swipe(void)
 		if (!axis)
 			continue;
 		/* positive: towards the tag on the right or below */
-		p = axis == 1 ? SWIPEDIRX * x / SWIPEX : SWIPEDIRY * y / SWIPEY;
-		v = axis == 1 ? SWIPEDIRX * vx : SWIPEDIRY * vy;
+		p = axis == 1 ? swipedirx * x / swipex : swipediry * y / swipey;
+		v = axis == 1 ? swipedirx * vx : swipediry * vy;
 		newdir = p < 0 ? -1 : 1;
 		p = MIN(1, p * newdir);
 		v *= newdir;
@@ -2000,7 +1989,7 @@ swipe(void)
 	}
 	if (t < 0) /* no tag on that side */
 		return;
-	done = !cancelled && (p >= SWIPESNAP ? v > -SWIPEFLICK : v > SWIPEFLICK);
+	done = !cancelled && (p >= swipesnap ? v > -swipeflick : v > swipeflick);
 	if (animate)
 		slidefinish(m, t, dx, dy, p, done);
 	else if (done)
@@ -2262,7 +2251,7 @@ void
 slidefinish(Monitor *m, int t, int dx, int dy, double from, int commit)
 {
 	double p, start = now(), to = commit ? 1 : 0;
-	double len = MAX(1, SWIPEMS * (commit ? 1 - from : from));
+	double len = MAX(1, swipems * (commit ? 1 - from : from));
 	struct timespec frame = { 0, 8000000 };
 	int interrupted = 0;
 	Arg arg = { .ui = 1 << t };
