@@ -156,7 +156,6 @@ struct Monitor {
 	int showbar;
 	int showtab;
 	int topbar;
-	int toptab;
 	Client *clients;
 	Client *sel;
 	Client *stack;
@@ -266,12 +265,12 @@ static int slideprepare(Monitor *m, int t, int dx, int dy);
 static void spawn(const Arg *arg);
 static void swipe(void);
 static void switchtag(const Arg *arg);
-static void tabmode(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
 static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
+static void toggletab(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void unfocus(Client *c, int setfocus);
@@ -799,7 +798,6 @@ createmon(void)
 	m->showbar = showbar;
 	m->showtab = showtab;
 	m->topbar = topbar;
-	m->toptab = toptab;
 	m->ntabs = 0;
 	m->lt[0] = &layouts[0];
 	m->lt[1] = &layouts[1 % LENGTH(layouts)];
@@ -2421,17 +2419,6 @@ togglebar(const Arg *arg)
 }
 
 void
-tabmode(const Arg *arg)
-{
-	if(arg && arg->i >= 0)
-		selmon->showtab = arg->ui % showtab_nmodes;
-	else
-		selmon->showtab = (selmon->showtab + 1 ) % showtab_nmodes;
-	arrange(selmon);
-}
-
-
-void
 togglefloating(const Arg *arg)
 {
 	if (!selmon->sel)
@@ -2442,6 +2429,13 @@ togglefloating(const Arg *arg)
 	if (selmon->sel->isfloating)
 		resize(selmon->sel, selmon->sel->x, selmon->sel->y,
 			selmon->sel->w, selmon->sel->h, 0);
+	arrange(selmon);
+}
+
+void
+toggletab(const Arg *arg)
+{
+	selmon->showtab = !selmon->showtab;
 	arrange(selmon);
 }
 
@@ -2606,12 +2600,9 @@ updatebarpos(Monitor *m)
 		if(ISVISIBLE(c)) ++nvis;
 	}
 
-	if(m->showtab == showtab_always
-	   || ((m->showtab == showtab_auto) && (nvis > 1) && (m->lt[m->sellt]->arrange == monocle))) {
+	if (m->showtab && nvis > 1 && m->lt[m->sellt]->arrange == monocle) {
 		m->wh -= th;
-		m->ty = m->toptab ? m->wy : m->wy + m->wh;
-		if ( m->toptab )
-			m->wy += th;
+		m->ty = m->wy + m->wh;
 	} else {
 		m->ty = -th;
 	}
