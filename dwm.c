@@ -528,16 +528,17 @@ buttonpress(XEvent *e)
 		if (i < LENGTH(tags)) {
 			click = ClkTagBar;
 			arg.ui = 1 << i;
-		} else if(ev->x < x + columns * bh / tagrows && (drawtagmask & DRAWTAGGRID)) {
+		} else if(ev->x < x + columns * (bh / tagrows) + 1 && (drawtagmask & DRAWTAGGRID)) {
 			click = ClkTagBar;
-			i = (ev->x - x) / (bh / tagrows);
-			i = i + columns * (ev->y / (bh / tagrows));
+			/* leftover pixels at the edges belong to the last column and row */
+			i = MIN((ev->x - x) / (bh / tagrows), columns - 1);
+			i = i + columns * MIN(ev->y / (bh / tagrows), tagrows - 1);
 			if (i >= LENGTH(tags)) {
 				i = LENGTH(tags) - 1;
 			}
 			arg.ui = 1 << i;
 		}
-		else if(ev->x < x + TEXTW(selmon->ltsymbol) + columns * bh / tagrows)
+		else if(ev->x < x + TEXTW(selmon->ltsymbol) + columns * (bh / tagrows) + 1)
 			click = ClkLtSymbol;
 		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad / 2 - 2 - (int)getsystraywidth())
 			click = ClkStatusText;
