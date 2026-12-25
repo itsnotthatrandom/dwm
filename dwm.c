@@ -633,6 +633,7 @@ cleanupmon(Monitor *mon)
 	XDestroyWindow(dpy, mon->barwin);
 	XUnmapWindow(dpy, mon->tabwin);
 	XDestroyWindow(dpy, mon->tabwin);
+	free(mon->pertag);
 	free(mon);
 }
 
