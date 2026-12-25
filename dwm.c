@@ -264,7 +264,6 @@ static void slide(Monitor *m, int t, int dx, int dy, double p);
 static void slidefinish(Monitor *m, int t, int dx, int dy, double from, int commit);
 static int slideprepare(Monitor *m, int t, int dx, int dy);
 static void spawn(const Arg *arg);
-static Monitor *systraytomon(Monitor *m);
 static void swipe(void);
 static void switchtag(const Arg *arg);
 static void tabmode(const Arg *arg);
@@ -585,11 +584,9 @@ cleanup(void)
 	while (mons)
 		cleanupmon(mons);
 
-	if (showsystray) {
-		XUnmapWindow(dpy, systray->win);
-		XDestroyWindow(dpy, systray->win);
-		free(systray);
-	}
+	XUnmapWindow(dpy, systray->win);
+	XDestroyWindow(dpy, systray->win);
+	free(systray);
 
 	for (i = 0; i < CurLast; i++)
 		drw_cur_free(drw, cursor[i]);
@@ -630,7 +627,7 @@ clientmessage(XEvent *e)
 	XClientMessageEvent *cme = &e->xclient;
 	Client *c = wintoclient(cme->window);
 
-	if (showsystray && cme->window == systray->win && cme->message_type == netatom[NetSystemTrayOP]) {
+	if (cme->window == systray->win && cme->message_type == netatom[NetSystemTrayOP]) {
 		/* add systray icons */
 		if (cme->data.l[1] == SYSTEM_TRAY_REQUEST_DOCK) {
 			if (!(c = (Client *)calloc(1, sizeof(Client))))
@@ -889,7 +886,7 @@ drawbar(Monitor *m)
 	if (!m->showbar)
 		return;
 
-	if(showsystray && m == systraytomon(m) && !systrayonleft)
+	if (m == selmon)
 		stw = getsystraywidth();
 
 	/* draw status first so it can be overdrawn by tags later */
@@ -1178,10 +1175,10 @@ getsystraywidth()
 {
 	unsigned int w = 0;
 	Client *i;
-	if(showsystray)
-		for(i = systray->icons; i; i = i->next)
-			if (i->tags) /* mapped */
-				w += i->w + systrayspacing;
+
+	for (i = systray->icons; i; i = i->next)
+		if (i->tags) /* mapped */
+			w += i->w + systrayspacing;
 	return w ? w + systrayspacing : 1;
 }
 
@@ -1662,7 +1659,7 @@ removesystrayicon(Client *i)
 {
 	Client **ii;
 
-	if (!showsystray || !i)
+	if (!i)
 		return;
 	for (ii = &systray->icons; *ii && *ii != i; ii = &(*ii)->next);
 	if (ii)
@@ -1680,7 +1677,7 @@ resize(Client *c, int x, int y, int w, int h, int interact)
 void
 resizebarwin(Monitor *m) {
 	unsigned int w = m->ww;
-	if (showsystray && m == systraytomon(m) && !systrayonleft)
+	if (m == selmon)
 		w -= getsystraywidth();
 	XMoveResizeWindow(dpy, m->barwin, m->wx, m->by, w, bh);
 }
@@ -2413,20 +2410,13 @@ tile(Monitor *m)
 void
 togglebar(const Arg *arg)
 {
+	XWindowChanges wc;
+
 	selmon->showbar = selmon->pertag->showbars[selmon->pertag->curtag] = !selmon->showbar;
 	updatebarpos(selmon);
 	resizebarwin(selmon);
-	if (showsystray) {
-		XWindowChanges wc;
-		if (!selmon->showbar)
-			wc.y = -bh;
-		else if (selmon->showbar) {
-			wc.y = 0;
-			if (!selmon->topbar)
-				wc.y = selmon->mh - bh;
-		}
-		XConfigureWindow(dpy, systray->win, CWY, &wc);
-	}
+	wc.y = selmon->by;
+	XConfigureWindow(dpy, systray->win, CWY, &wc);
 	arrange(selmon);
 }
 
@@ -2577,13 +2567,13 @@ updatebars(void)
 		if (m->barwin)
 			continue;
 		w = m->ww;
-		if (showsystray && m == systraytomon(m))
+		if (m == selmon)
 			w -= getsystraywidth();
 		m->barwin = XCreateWindow(dpy, root, m->wx, m->by, w, bh, 0, DefaultDepth(dpy, screen),
 				CopyFromParent, DefaultVisual(dpy, screen),
 				CWOverrideRedirect|CWBackPixmap|CWEventMask, &wa);
 		XDefineCursor(dpy, m->barwin, cursor[CurNormal]->cursor);
-		if (showsystray && m == systraytomon(m))
+		if (m == selmon)
 			XMapRaised(dpy, systray->win);
 		XMapRaised(dpy, m->barwin);
 		m->tabwin = XCreateWindow(dpy, root, m->wx, m->ty, m->ww, th, 0, DefaultDepth(dpy, screen),
@@ -2819,8 +2809,7 @@ updatesystrayiconstate(Client *i, XPropertyEvent *ev)
 	long flags;
 	int code = 0;
 
-	if (!showsystray || !i || ev->atom != xatom[XembedInfo] ||
-			ev->state == PropertyDelete)
+	if (!i || ev->atom != xatom[XembedInfo] || ev->state == PropertyDelete)
 		return;
 
 	flags = getatomprop(i, xatom[XembedInfo]);
@@ -2848,15 +2837,10 @@ updatesystray(void)
 	XSetWindowAttributes wa;
 	XWindowChanges wc;
 	Client *i;
-	Monitor *m = systraytomon(NULL);
+	Monitor *m = selmon;
 	unsigned int x = m->mx + m->mw;
-	unsigned int sw = TEXTW(stext) - lrpad + systrayspacing;
 	unsigned int w = 1;
 
-	if (!showsystray)
-		return;
-	if (systrayonleft)
-		x -= sw + lrpad / 2;
 	if (!systray) {
 		/* init systray */
 		if (!(systray = (Systray *)calloc(1, sizeof(Systray))))
@@ -3004,7 +2988,7 @@ Client *
 wintosystrayicon(Window w) {
 	Client *i = NULL;
 
-	if (!showsystray || !w)
+	if (!w)
 		return i;
 	for (i = systray->icons; i && i->win != w; i = i->next) ;
 	return i;
@@ -3061,22 +3045,6 @@ xerrorstart(Display *dpy, XErrorEvent *ee)
 {
 	die("dwm: another window manager is already running");
 	return -1;
-}
-
-Monitor *
-systraytomon(Monitor *m) {
-	Monitor *t;
-	int i, n;
-	if(!systraypinning) {
-		if(!m)
-			return selmon;
-		return m == selmon ? m : NULL;
-	}
-	for(n = 1, t = mons; t && t->next; n++, t = t->next) ;
-	for(i = 1, t = mons; t && t->next && i < systraypinning; i++, t = t->next) ;
-	if(systraypinningfailfirst && n < systraypinning)
-		return mons;
-	return t;
 }
 
 void
