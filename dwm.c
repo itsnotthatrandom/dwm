@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -126,8 +127,6 @@ typedef struct {
 	void (*arrange)(Monitor *);
 } Layout;
 
-typedef struct Pertag Pertag;
-
 struct Monitor {
 	char ltsymbol[16];
 	float mfact;
@@ -151,7 +150,8 @@ struct Monitor {
 	Window tabwin;
 	int ntabs;
 	const Layout *lt[2];
-	Pertag *pertag;
+	unsigned int curtag, prevtag; /* tag whose settings are in use, 0 for all tags */
+	Monitor *pertag;      /* settings of each tag */
 };
 
 typedef struct {
@@ -243,6 +243,7 @@ static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
 static void setmfact(const Arg *arg);
+static void settag(Monitor *m, unsigned int t);
 static void setup(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
@@ -327,15 +328,6 @@ static Window root, wmcheckwin;
 
 /* configuration, allows nested code to access above variables */
 #include "config.h"
-
-struct Pertag {
-	unsigned int curtag, prevtag; /* current and previous tag */
-	int nmasters[LENGTH(tags) + 1]; /* number of windows in master area */
-	float mfacts[LENGTH(tags) + 1]; /* mfacts per tag */
-	unsigned int sellts[LENGTH(tags) + 1]; /* selected layouts */
-	const Layout *ltidxs[LENGTH(tags) + 1][2]; /* matrix of tags and layouts indexes  */
-	int showbars[LENGTH(tags) + 1]; /* display bar for the current tag */
-};
 
 /* compile-time check if all tags fit into an unsigned int bit array. */
 struct NumTags { char limitexceeded[LENGTH(tags) > 31 ? -1 : 1]; };
@@ -460,8 +452,12 @@ arrange(Monitor *m)
 }
 
 void
-arrangemon(Monitor *m) {
+arrangemon(Monitor *m)
+{
 	updatebarpos(m);
+	resizebarwin(m);
+	if (m == selmon)
+		updatesystray();
 	XMoveResizeWindow(dpy, m->tabwin, m->wx, m->ty, m->ww, th);
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", m->lt[m->sellt]->symbol);
 	if (m->lt[m->sellt]->arrange)
@@ -776,20 +772,10 @@ createmon(void)
 	m->lt[0] = &layouts[0];
 	m->lt[1] = &layouts[1 % LENGTH(layouts)];
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", layouts[0].symbol);
-	m->pertag = ecalloc(1, sizeof(Pertag));
-	m->pertag->curtag = m->pertag->prevtag = 1;
-
-	for (i = 0; i <= LENGTH(tags); i++) {
-		m->pertag->nmasters[i] = m->nmaster;
-		m->pertag->mfacts[i] = m->mfact;
-
-		m->pertag->ltidxs[i][0] = m->lt[0];
-		m->pertag->ltidxs[i][1] = m->lt[1];
-		m->pertag->sellts[i] = m->sellt;
-
-		m->pertag->showbars[i] = m->showbar;
-	}
-
+	m->curtag = m->prevtag = 1;
+	m->pertag = ecalloc(LENGTH(tags) + 1, sizeof(Monitor));
+	for (i = 0; i <= LENGTH(tags); i++)
+		m->pertag[i] = *m;
 	return m;
 }
 
@@ -1267,7 +1253,7 @@ grabswipe(void)
 void
 incnmaster(const Arg *arg)
 {
-	selmon->nmaster = selmon->pertag->nmasters[selmon->pertag->curtag] = MAX(selmon->nmaster + arg->i, 0);
+	selmon->nmaster = MAX(selmon->nmaster + arg->i, 0);
 	arrange(selmon);
 }
 
@@ -1907,7 +1893,7 @@ swipe(void)
 	struct pollfd pfd = { ConnectionNumber(dpy), POLLIN, 0 };
 	Time last = 0;
 	double x = 0, y = 0, vx = 0, vy = 0, p = 0, v = 0, dt, left, seen = now();
-	int cur = (int)m->pertag->curtag - 1;
+	int cur = (int)m->curtag - 1;
 	int axis = 0, dir = 0, newdir, dx = 0, dy = 0, t = -1;
 	int animate = 0, got, done = 0, cancelled = 0;
 
@@ -2006,9 +1992,9 @@ void
 setlayout(const Arg *arg)
 {
 	if (!arg || !arg->v || arg->v != selmon->lt[selmon->sellt])
-		selmon->sellt = selmon->pertag->sellts[selmon->pertag->curtag] ^= 1;
+		selmon->sellt ^= 1;
 	if (arg && arg->v)
-		selmon->lt[selmon->sellt] = selmon->pertag->ltidxs[selmon->pertag->curtag][selmon->sellt] = (Layout *)arg->v;
+		selmon->lt[selmon->sellt] = (Layout *)arg->v;
 	snprintf(selmon->ltsymbol, sizeof(selmon->ltsymbol), "%s", selmon->lt[selmon->sellt]->symbol);
 	if (selmon->sel)
 		arrange(selmon);
@@ -2027,8 +2013,24 @@ setmfact(const Arg *arg)
 	f = arg->f < 1.0 ? arg->f + selmon->mfact : arg->f - 1.0;
 	if (f < 0.05 || f > 0.95)
 		return;
-	selmon->mfact = selmon->pertag->mfacts[selmon->pertag->curtag] = f;
+	selmon->mfact = f;
 	arrange(selmon);
+}
+
+/* Switch to the settings of tag t, counted from 1. 0 is the view of all tags. */
+void
+settag(Monitor *m, unsigned int t)
+{
+	Monitor *p = &m->pertag[t];
+
+	m->pertag[m->curtag] = *m;
+	m->curtag = t;
+	m->mfact = p->mfact;
+	m->nmaster = p->nmaster;
+	m->showbar = p->showbar;
+	m->sellt = p->sellt;
+	m->lt[0] = p->lt[0];
+	m->lt[1] = p->lt[1];
 }
 
 void
@@ -2213,15 +2215,9 @@ slideprepare(Monitor *m, int t, int dx, int dy)
 	if (!n)
 		return 0;
 
-	/* borrow the settings of tag t, like view() */
 	saved = *m;
+	settag(m, t + 1);
 	m->tagset[m->seltags] = 1 << t;
-	m->nmaster = m->pertag->nmasters[t + 1];
-	m->mfact = m->pertag->mfacts[t + 1];
-	m->sellt = m->pertag->sellts[t + 1];
-	m->lt[0] = m->pertag->ltidxs[t + 1][0];
-	m->lt[1] = m->pertag->ltidxs[t + 1][1];
-	m->showbar = m->pertag->showbars[t + 1];
 	slidex = dx * m->mw;
 	slidey = dy * m->mh;
 	updatebarpos(m);
@@ -2317,13 +2313,7 @@ tile(Monitor *m)
 void
 togglebar(const Arg *arg)
 {
-	XWindowChanges wc;
-
-	selmon->showbar = selmon->pertag->showbars[selmon->pertag->curtag] = !selmon->showbar;
-	updatebarpos(selmon);
-	resizebarwin(selmon);
-	wc.y = selmon->by;
-	XConfigureWindow(dpy, systray->win, CWY, &wc);
+	selmon->showbar = !selmon->showbar;
 	arrange(selmon);
 }
 
@@ -2367,28 +2357,12 @@ void
 toggleview(const Arg *arg)
 {
 	unsigned int newtagset = selmon->tagset[selmon->seltags] ^ (arg->ui & TAGMASK);
-	int i;
 
 	if (newtagset) {
 		selmon->tagset[selmon->seltags] = newtagset;
-
-		/* Test if the current tag is still in view, it is 0 after viewing all
-		 * tags. prevtag belongs to the other tagset, so it stays as it is. */
-		if (!selmon->pertag->curtag || !(newtagset & 1 << (selmon->pertag->curtag - 1))) {
-			for (i = 0; !(newtagset & 1 << i); i++) ;
-			selmon->pertag->curtag = i + 1;
-		}
-
-		/* apply settings for this view */
-		selmon->nmaster = selmon->pertag->nmasters[selmon->pertag->curtag];
-		selmon->mfact = selmon->pertag->mfacts[selmon->pertag->curtag];
-		selmon->sellt = selmon->pertag->sellts[selmon->pertag->curtag];
-		selmon->lt[selmon->sellt] = selmon->pertag->ltidxs[selmon->pertag->curtag][selmon->sellt];
-		selmon->lt[selmon->sellt^1] = selmon->pertag->ltidxs[selmon->pertag->curtag][selmon->sellt^1];
-
-		if (selmon->showbar != selmon->pertag->showbars[selmon->pertag->curtag])
-			togglebar(NULL);
-
+		/* keep the settings of the current tag for as long as it is in view */
+		if (!(newtagset & 1 << selmon->curtag >> 1))
+			settag(selmon, ffs(newtagset));
 		focus(NULL);
 		arrange(selmon);
 	}
@@ -2835,37 +2809,17 @@ updatewmhints(Client *c)
 void
 view(const Arg *arg)
 {
-	int i;
-	unsigned int tmptag;
+	unsigned int t = selmon->prevtag;
 
 	if ((arg->ui & TAGMASK) == selmon->tagset[selmon->seltags])
 		return;
 	selmon->seltags ^= 1; /* toggle sel tagset */
 	if (arg->ui & TAGMASK) {
 		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
-		selmon->pertag->prevtag = selmon->pertag->curtag;
-
-		if (arg->ui == ~0)
-			selmon->pertag->curtag = 0;
-		else {
-			for (i = 0; !(arg->ui & 1 << i); i++) ;
-			selmon->pertag->curtag = i + 1;
-		}
-	} else {
-		tmptag = selmon->pertag->prevtag;
-		selmon->pertag->prevtag = selmon->pertag->curtag;
-		selmon->pertag->curtag = tmptag;
+		t = arg->ui == ~0 ? 0 : ffs(arg->ui);
 	}
-
-	selmon->nmaster = selmon->pertag->nmasters[selmon->pertag->curtag];
-	selmon->mfact = selmon->pertag->mfacts[selmon->pertag->curtag];
-	selmon->sellt = selmon->pertag->sellts[selmon->pertag->curtag];
-	selmon->lt[selmon->sellt] = selmon->pertag->ltidxs[selmon->pertag->curtag][selmon->sellt];
-	selmon->lt[selmon->sellt^1] = selmon->pertag->ltidxs[selmon->pertag->curtag][selmon->sellt^1];
-
-	if (selmon->showbar != selmon->pertag->showbars[selmon->pertag->curtag])
-		togglebar(NULL);
-
+	selmon->prevtag = selmon->curtag;
+	settag(selmon, t);
 	focus(NULL);
 	arrange(selmon);
 }
