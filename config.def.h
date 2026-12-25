@@ -19,7 +19,7 @@ enum showtab_modes { showtab_never, showtab_auto, showtab_nmodes, showtab_always
 static const int showtab			= showtab_auto;        /* Default tab bar show mode */
 static const int toptab				= False;               /* False means bottom tab bar */
 
-static const char *fonts[]          = {"FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true" };
+static const char *fonts[]          = {"FiraCode Nerd Font Propo:pixelsize=26:antialias=true:autohint=true" };
 static const char dmenufont[]       = "FiraCode Nerd Font Mono:pixelsize=26:antialias=true:autohint=true";
 static const char col_RED[]       = "#FF0000";
 static const char col_GREEN[]       = "#00FF00";
