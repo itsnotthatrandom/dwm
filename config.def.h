@@ -36,10 +36,8 @@ static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }; /* 
 #define SWITCHTAG_DOWN              1 << 1
 #define SWITCHTAG_LEFT              1 << 2
 #define SWITCHTAG_RIGHT             1 << 3
-#define SWITCHTAG_TOGGLETAG         1 << 4
-#define SWITCHTAG_TAG               1 << 5
-#define SWITCHTAG_VIEW              1 << 6
-#define SWITCHTAG_TOGGLEVIEW        1 << 7
+#define SWITCHTAG_TAG               1 << 4
+#define SWITCHTAG_VIEW              1 << 5
 
 static const int tagrows = 3;
 

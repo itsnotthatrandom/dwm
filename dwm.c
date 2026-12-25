@@ -222,7 +222,7 @@ static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
 static void motionnotify(XEvent *e);
 static void movemouse(const Arg *arg);
-static int neighbourtag(int t, int dx, int dy);
+static int neighbourtag(int t, int dx, int dy, int wrap);
 static Client *nexttiled(Client *c);
 static double now(void);
 static void pop(Client *c);
@@ -1534,16 +1534,22 @@ movemouse(const Arg *arg)
 	}
 }
 
+/* The tag next to t in direction dx, dy. At the edge of the grid it is the one
+ * on the opposite side with wrap, otherwise -1. */
 int
-neighbourtag(int t, int dx, int dy)
+neighbourtag(int t, int dx, int dy, int wrap)
 {
-	int columns = (LENGTH(tags) + tagrows - 1) / tagrows;
-	int col = t % columns + dx, row = t / columns + dy;
+	int cols = TAGCOLS, col = t % cols, row = t / cols;
 
-	if (col < 0 || col >= columns || row < 0 || row >= tagrows
-	|| row * columns + col >= (int)LENGTH(tags))
-		return -1;
-	return row * columns + col;
+	do { /* skips the empty squares of an incomplete grid */
+		col += dx;
+		row += dy;
+		if (!wrap && (col < 0 || col >= cols || row < 0 || row >= tagrows))
+			return -1;
+		col = (col + cols) % cols;
+		row = (row + tagrows) % tagrows;
+	} while (row * cols + col >= LENGTH(tags));
+	return row * cols + col;
 }
 
 Client *
@@ -1981,7 +1987,7 @@ swipe(void)
 			dir = newdir;
 			dx = axis == 1 ? dir : 0;
 			dy = axis == 2 ? dir : 0;
-			t = neighbourtag(cur, dx, dy);
+			t = neighbourtag(cur, dx, dy, 0);
 			animate = t >= 0 && slideprepare(m, t, dx, dy);
 		}
 		if (animate)
@@ -1996,90 +2002,31 @@ swipe(void)
 		view(&(Arg){ .ui = 1 << t });
 }
 
-void switchtag(const Arg *arg)
+void
+switchtag(const Arg *arg)
 {
-    unsigned int columns;
-    unsigned int new_tagset = 0;
-    unsigned int pos, i;
-    int col, row, dx, dy, busy = 0;
-    Arg new_arg;
-    XEvent ev;
+	int dx = !!(arg->ui & SWITCHTAG_RIGHT) - !!(arg->ui & SWITCHTAG_LEFT);
+	int dy = !!(arg->ui & SWITCHTAG_DOWN) - !!(arg->ui & SWITCHTAG_UP);
+	int i, t = 0, busy = 0;
+	Arg new = {0};
+	XEvent ev;
 
-    columns = LENGTH(tags) / tagrows + ((LENGTH(tags) % tagrows > 0) ? 1 : 0);
-
-    for (i = 0; i < LENGTH(tags); ++i) {
-        if (!(selmon->tagset[selmon->seltags] & 1 << i)) {
-            continue;
-        }
-        pos = i;
-        row = pos / columns;
-        col = pos % columns;
-        if (arg->ui & SWITCHTAG_UP) {     /* UP */
-            row --;
-            if (row < 0) {
-                row = tagrows - 1;
-            }
-            do {
-                pos = row * columns + col;
-                row --;
-            } while (pos >= LENGTH(tags));
-        }
-        if (arg->ui & SWITCHTAG_DOWN) {     /* DOWN */
-            row ++;
-            if (row >= tagrows) {
-                row = 0;
-            }
-            pos = row * columns + col;
-            if (pos >= LENGTH(tags)) {
-                row = 0;
-            }
-            pos = row * columns + col;
-        }
-        if (arg->ui & SWITCHTAG_LEFT) {     /* LEFT */
-            col --;
-            if (col < 0) {
-                col = columns - 1;
-            }
-            do {
-                pos = row * columns + col;
-                col --;
-            } while (pos >= LENGTH(tags));
-        }
-        if (arg->ui & SWITCHTAG_RIGHT) {     /* RIGHT */
-            col ++;
-            if (col >= columns) {
-                col = 0;
-            }
-            pos = row * columns + col;
-            if (pos >= LENGTH(tags)) {
-                col = 0;
-                pos = row * columns + col;
-            }
-        }
-        new_tagset |= 1 << pos;
-    }
-    new_arg.ui = new_tagset;
-    if (arg->ui & SWITCHTAG_TOGGLETAG) {
-        toggletag(&new_arg);
-    }
-    if (arg->ui & SWITCHTAG_TAG) {
-        tag(&new_arg);
-    }
-    if (arg->ui & SWITCHTAG_VIEW) {
-        dx = !!(arg->ui & SWITCHTAG_RIGHT) - !!(arg->ui & SWITCHTAG_LEFT);
-        dy = !!(arg->ui & SWITCHTAG_DOWN) - !!(arg->ui & SWITCHTAG_UP);
-        for (i = 0; i < LENGTH(tags) && new_tagset != 1 << i; i++);
-        /* do not fall behind while the key is held down */
-        XCheckIfEvent(dpy, &ev, interruptslide, (XPointer)&busy);
-        if (!busy && i < LENGTH(tags) && !(arg->ui & (SWITCHTAG_TAG | SWITCHTAG_TOGGLETAG))
-        && slideprepare(selmon, i, dx, dy))
-            slidefinish(selmon, i, dx, dy, 0, 1);
-        else
-            view (&new_arg);
-    }
-    if (arg->ui & SWITCHTAG_TOGGLEVIEW) {
-        toggleview (&new_arg);
-    }
+	for (i = 0; i < LENGTH(tags); i++)
+		if (selmon->tagset[selmon->seltags] & 1 << i) {
+			t = neighbourtag(i, dx, dy, 1);
+			new.ui |= 1 << t;
+		}
+	if (arg->ui & SWITCHTAG_TAG)
+		tag(&new);
+	if (!(arg->ui & SWITCHTAG_VIEW))
+		return;
+	/* do not fall behind while the key is held down */
+	XCheckIfEvent(dpy, &ev, interruptslide, (XPointer)&busy);
+	if (!busy && new.ui == 1 << t && !(arg->ui & SWITCHTAG_TAG)
+	&& slideprepare(selmon, t, dx, dy))
+		slidefinish(selmon, t, dx, dy, 0, 1);
+	else
+		view(&new);
 }
 
 void
