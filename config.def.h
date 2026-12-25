@@ -31,23 +31,12 @@ static const char *colors[][3]      = {
 
 /* tagging */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }; /* only their number matters */
-
-/* grid of tags */
-#define SWITCHTAG_UP                1 << 0
-#define SWITCHTAG_DOWN              1 << 1
-#define SWITCHTAG_LEFT              1 << 2
-#define SWITCHTAG_RIGHT             1 << 3
-#define SWITCHTAG_TAG               1 << 4
-#define SWITCHTAG_VIEW              1 << 5
-
-static const int tagrows = 3;
+static const int tagrows = 3; /* rows of the tag grid */
 
 /* touchpad swipe between tags */
 static const int swipefingers   = 3;     /* number of fingers */
-static const double swipex      = 400.0; /* finger travel for one full screen, left/right */
-static const double swipey      = 300.0; /* finger travel for one full screen, up/down */
-static const int swipedirx      = 1;     /* 1: swipe right for the tag on the right, -1: swipe left */
-static const int swipediry      = 1;     /* 1: swipe down for the tag below, -1: swipe up */
+static const double swipex      = 400.0; /* finger travel for one full screen, negative: swipe left for the tag on the right */
+static const double swipey      = 300.0; /* the same for up and down, negative: swipe up for the tag below */
 static const double swipesnap   = 0.4;   /* switch when let go past this part of the screen... */
 static const double swipeflick  = 0.5;   /* ...or when moving faster than this (travel per ms) */
 static const int swipems        = 220;   /* duration of a full slide in ms */
@@ -85,6 +74,9 @@ static const Layout layouts[] = {
 	{ MODKEY|ControlMask,           KEY,      toggleview,     {.ui = 1 << TAG} }, \
 	{ MODKEY|ShiftMask,             KEY,      tag,            {.ui = 1 << TAG} }, \
 	{ MODKEY|ControlMask|ShiftMask, KEY,      toggletag,      {.ui = 1 << TAG} },
+#define ARROWKEYS(KEY,COLS,ROWS) \
+	{ ControlMask,                  KEY,      switchtag,      {.v = (const int[]){ COLS, ROWS, 0 }} }, \
+	{ MODKEY|ShiftMask,             KEY,      switchtag,      {.v = (const int[]){ COLS, ROWS, 1 }} },
 
 /* helper for spawning shell commands in the pre dwm-5.0 fashion */
 #define SHCMD(cmd) { .v = (const char*[]){ "/bin/sh", "-c", cmd, NULL } }
@@ -145,15 +137,11 @@ static const Key keys[] = {
 	{ 0,                            XF86XK_MonBrightnessUp,   spawn, SHCMD("brightnessctl set 5%+") },
 	{ 0,                            XF86XK_MonBrightnessDown, spawn, SHCMD("brightnessctl -n1745 set 5%-") },
 
-	{ ControlMask,                  XK_Up,     switchtag,      { .ui = SWITCHTAG_UP | SWITCHTAG_VIEW } },
-	{ ControlMask,                  XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN | SWITCHTAG_VIEW } },
-	{ ControlMask,                  XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT | SWITCHTAG_VIEW } },
-	{ ControlMask,                  XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT | SWITCHTAG_VIEW } },
-
-	{ MODKEY|ShiftMask,             XK_Up,     switchtag,      { .ui = SWITCHTAG_UP | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-	{ MODKEY|ShiftMask,             XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-	{ MODKEY|ShiftMask,             XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-	{ MODKEY|ShiftMask,             XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
+	/* the tag next to this one */
+	ARROWKEYS(                      XK_Left,                   -1,  0)
+	ARROWKEYS(                      XK_Right,                  +1,  0)
+	ARROWKEYS(                      XK_Up,                      0, -1)
+	ARROWKEYS(                      XK_Down,                    0, +1)
 };
 
 /* button definitions */
