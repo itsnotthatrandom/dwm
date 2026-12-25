@@ -58,9 +58,9 @@ static const Rule rules[] = {
 	 *	WM_NAME(STRING) = title
 	 */
 	/* class                        instance    title             tags mask     isfloating   monitor */
-  { "burp-StartBurp",             NULL,       "Settings",               ~0,       1,           -1 },
-  { "Arandr",                     NULL,       "Screen Layout Editor",   ~0,       1,           -1 },
-  { "zenity",                     NULL,       NULL,                     ~0,       1,           -1 },
+	{ "burp-StartBurp",             NULL,       "Settings",               ~0,       1,           -1 },
+	{ "Arandr",                     NULL,       "Screen Layout Editor",   ~0,       1,           -1 },
+	{ "zenity",                     NULL,       NULL,                     ~0,       1,           -1 },
 };
 
 /* layout(s) */
@@ -144,15 +144,15 @@ static const Key keys[] = {
 	{ 0,                            XF86XK_MonBrightnessUp,   spawn, SHCMD("brightnessctl set 5%+") },
 	{ 0,                            XF86XK_MonBrightnessDown, spawn, SHCMD("brightnessctl -n1745 set 5%-") },
 
-    { ControlMask,           XK_Up,     switchtag,      { .ui = SWITCHTAG_UP     | SWITCHTAG_VIEW } },
-    { ControlMask,           XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN   | SWITCHTAG_VIEW } },
-    { ControlMask,           XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT  | SWITCHTAG_VIEW } },
-    { ControlMask,           XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT   | SWITCHTAG_VIEW } },
+	{ ControlMask,                  XK_Up,     switchtag,      { .ui = SWITCHTAG_UP | SWITCHTAG_VIEW } },
+	{ ControlMask,                  XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN | SWITCHTAG_VIEW } },
+	{ ControlMask,                  XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT | SWITCHTAG_VIEW } },
+	{ ControlMask,                  XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT | SWITCHTAG_VIEW } },
 
-    { MODKEY|ShiftMask,              XK_Up,     switchtag,      { .ui = SWITCHTAG_UP     | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-    { MODKEY|ShiftMask,              XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN   | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-    { MODKEY|ShiftMask,              XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT  | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
-    { MODKEY|ShiftMask,              XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT   | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
+	{ MODKEY|ShiftMask,             XK_Up,     switchtag,      { .ui = SWITCHTAG_UP | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
+	{ MODKEY|ShiftMask,             XK_Down,   switchtag,      { .ui = SWITCHTAG_DOWN | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
+	{ MODKEY|ShiftMask,             XK_Right,  switchtag,      { .ui = SWITCHTAG_RIGHT | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
+	{ MODKEY|ShiftMask,             XK_Left,   switchtag,      { .ui = SWITCHTAG_LEFT | SWITCHTAG_TAG | SWITCHTAG_VIEW } },
 };
 
 /* button definitions */
